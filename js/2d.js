@@ -12,98 +12,23 @@
  * Make sure we can load WebWorker
 */
 
-var my_contour_worker, webassembly_worker, webassembly_worker2 = null;
-var wasm_2d_runner = null;
-const WEBASSEMBLY_JOB_KEY = "#sym:webassembly_job ";
+const WEBASSEMBLY_JOB_KEY = Colmar2D.WEBASSEMBLY_JOB_KEY;
 
 function get_webassembly_job_flag(data) {
-    if (!data) {
-        return undefined;
-    }
-    return data[WEBASSEMBLY_JOB_KEY] || data.webassembly_job;
+    return Colmar2D.getWebAssemblyJobFlag(data);
 }
-try {
-    my_contour_worker = new Worker('js/shared/contour_worker_2d.js');
-
-    /**
-     * webdp1d_cpp.wasm is run in EPHEMERAL workers (see js/wasm_runner.js):
-     *  - the compiled WebAssembly.Module is cached here on the main thread
-     *    (WebAssembly.compileStreaming, compiled only once),
-     *  - a new js/webass_2d.js worker is spawned only when a job is submitted and the module is
-     *    posted to it together with the input data; the worker instantiates the module (and
-     *    therefore its linear memory) on demand,
-     *  - the worker is terminated as soon as the final result message is received (or on error),
-     *    so the memory is released after every job. Jobs run one at a time.
-     *
-     * `webassembly_worker` is a facade exposing postMessage/onmessage/terminate, so every
-     * webassembly_worker.postMessage(job, transferList) call below runs as an ephemeral job.
-     */
-    wasm_2d_runner = new EphemeralWasmRunner({
-        label: 'webdp1d_cpp',
-        workerUrl: './js/webass_2d.js',
-        wasmUrl: './js/webdp1d_cpp.wasm',
-        maxConcurrent: 1,
-        isIntermediate: function (data) {
-            return !!data && (typeof data.stdout !== 'undefined'
-                || get_webassembly_job_flag(data) === "pseudo3d_progress");
+function clear_webassembly_message_after_delay(delay_ms = 5000) {
+    window.setTimeout(function () {
+        const message_div = document.getElementById("webassembly_message");
+        if (message_div) {
+            message_div.innerText = "";
         }
-    });
-    webassembly_worker = wasm_2d_runner.createWorkerFacade();
-    wasm_2d_runner.preload(); //compile now (no worker, no linear memory is created)
-
-    function clear_webassembly_message_after_delay(delay_ms = 5000) {
-        window.setTimeout(function () {
-            const message_div = document.getElementById("webassembly_message");
-            if (message_div) {
-                message_div.innerText = "";
-            }
-        }, delay_ms);
-    }
-}
-catch (err) {
-    console.log(err);
-    if (typeof (my_contour_worker) === "undefined"
-        || typeof (webassembly_worker) === "undefined") {
-        alert("Failed to load WebWorker, probably due to browser incompatibility. Please use a modern browser, if you run this program locally, please read the instructions titled 'How to run COLMAR Viewer locally'");
-    }
+    }, delay_ms);
 }
 
-const mathTool = new ldwmath();
-
-
-var plot_margin_top = 20;
-var plot_margin_bottom = 100;
-var plot_margin_left = 150;
-var plot_margin_right = 20;
-var plot_font_size = 24;
-var plot_padding = 20; //padding for the plot area
-
-
-var main_plot = null; //hsqc plot object
-var b_plot_initialized = false; //flag to indicate if the plot is initialized
-var tfjs_2d_normal_model = null;
-
-var tooldiv; //tooltip div (used by myplot1_new.js, this is not a good practice, but it is a quick fix)
-var current_spectrum_index_of_peaks = -1; //index of the spectrum that is currently showing peaks, -1 means none, -2 means pseudo 3D fitted peaks
-var current_flag_of_peaks = 'picked'; //flag of the peaks that is currently showing, 'picked' or 'fitted
-var total_number_of_experimental_spectra = 0; //total number of experimental spectra
-var pseudo3d_fitted_peaks_object = null; //pseudo 3D fitted peaks object
-var pseudo3d_fitted_peaks_error = []; //pseudo 3D fitted peaks with error estimation array, each element is a Cpeaks object
-var pending_pseudo3d_uncalculated_spectra = []; // pseudo 3D spectra indices (6th onwards) whose contour calculation is deferred
-var last_calculated_spectrum_index = -1; // track last spectrum sent to contour worker in a batch
-var baseline_correction_batch_total = 0;
-var baseline_correction_batch_completed = 0;
-var cest_multi_peak_indices = [];
-var cest_filter_multi_peaks_only = false;
-
-/**
- * For FID re-processing. Saved file data
- */
-var fid_process_parameters;
-var has_processed_fid = false;
-var current_reprocess_spectrum_index = -1;
-var nuslist_as_string = "";
-var current_process_fid_files_fn;
+if (Colmar2D.state.worker_initialization_error) {
+    alert("Failed to load WebWorker, probably due to browser incompatibility. Please use a modern browser, if you run this program locally, please read the instructions titled 'How to run COLMAR Viewer locally'");
+}
 
 function restore_fid_parameters_to_default() {
     const wsEl = document.getElementById("water_suppression");
@@ -171,60 +96,15 @@ window.restore_fid_parameters_to_default = restore_fid_parameters_to_default;
 /**
  * Default var in peaks to color-map the peaks symbols
  */
-var color_map_list = ['HEIGHT'];
 /**
  * Corresponding color map limits for the color_map_list
  * Save length of color_map_list.
  */
-var color_map_limit = [[0, 1]];
-
-var inter_window_channel;
-
-/**
- * ft2 file drop processor
- */
-var ft2_file_drop_processor;
-
-/**
-* fid file drop processor for the time domain spectra
-*/
-var fid_drop_process;
-
 /**
  * DOM div for the processing message
  */
-var oOutput;
-
-/**
- * Current phase correction values:
- * direct_p0, direct_p1, indirect_p0, indirect_p1
- */
-var current_phase_correction = [0, 0, 0, 0];
-
-var hsqc_spectra = []; //array of hsqc spectra
 
 let draggedItem = null;
-
-/**
- * Default color list for the contour plot (15 colors, repeat if more than 15 spectra)
- */
-var color_list = [
-    [0, 0, 1, 1.0],
-    [1, 0, 0, 1.0],
-    [0, 1, 0, 1.0],
-    [1, 1, 0, 1.0],
-    [0, 1, 1, 1.0],
-    [1, 0, 1, 1.0],
-    [0, 0, 0, 1.0],
-    [0.5, 0.5, 0.5, 1.0],
-    [1, 0.5, 0.5, 1.0],
-    [0.5, 1, 0.5, 1.0],
-    [0.5, 0.5, 1, 1.0],
-    [1, 0.5, 1, 1.0],
-    [1, 1, 0.5, 1.0],
-    [0.5, 1, 1, 1.0],
-    [0.5, 0.5, 0.5, 1.0],
-];
 
 /**
  * Read a file as array buffer
@@ -233,14 +113,24 @@ var color_list = [
  */
 const read_file = (file) => {
     return new Promise((resolve, reject) => {
+        const releaseRead = typeof window.colmarBeginFileRead === "function"
+            ? window.colmarBeginFileRead()
+            : () => {};
         var reader = new FileReader();
         reader.onload = function () {
+            releaseRead();
             return resolve(reader.result);
         };
         reader.onerror = function (e) {
+            releaseRead();
             reject("Error reading file");
         };
-        reader.readAsArrayBuffer(file);
+        try {
+            reader.readAsArrayBuffer(file);
+        } catch (error) {
+            releaseRead();
+            reject(error);
+        }
     });
 };
 
@@ -249,22 +139,40 @@ const read_file = (file) => {
  */
 const read_file_text = (file) => {
     return new Promise((resolve, reject) => {
+        const releaseRead = typeof window.colmarBeginFileRead === "function"
+            ? window.colmarBeginFileRead()
+            : () => {};
         var reader = new FileReader();
         reader.onload = function () {
+            releaseRead();
             return resolve(reader.result);
         };
         reader.onerror = function (e) {
+            releaseRead();
             reject("Error reading file");
         };
-        reader.readAsText(file);
+        try {
+            reader.readAsText(file);
+        } catch (error) {
+            releaseRead();
+            reject(error);
+        }
     });
 };
+
+function track_file_reader(reader) {
+    if (typeof window.colmarBeginFileRead === "function") {
+        const releaseRead = window.colmarBeginFileRead();
+        reader.addEventListener("loadend", releaseRead, { once: true });
+    }
+    return reader;
+}
 // updateBaseline2DUI was removed as 2D baseline settings were moved to standalone controls
 
 
 $(document).ready(function () {
 
-    fetch('navbar.html')
+    fetch('navbar.html?v=20261127_2')
         .then(response => response.text())
         .then(data => {
             document.getElementById('navbar-placeholder').innerHTML = data;
@@ -457,7 +365,7 @@ $(document).ready(function () {
     document.getElementById('pseudo3d_file').addEventListener('change', function (e) {
         let file = document.getElementById('pseudo3d_file').files[0];
         if (file) {
-            var reader = new FileReader();
+            var reader = track_file_reader(new FileReader());
             reader.onload = function () {
                 pseudo3d_fitted_peaks_object = new cpeaks();
                 pseudo3d_fitted_peaks_object.process_peaks_tab(reader.result);
@@ -847,6 +755,7 @@ $(document).ready(function () {
              * flag: 1 (reprocess)
              */
             webassembly_worker.postMessage(fid_process_parameters);
+            document.dispatchEvent(new CustomEvent("colmar:fid-processing-started"));
             /**
              * Let user know the processing is started
              */
@@ -1035,7 +944,7 @@ $(document).ready(function () {
     document.getElementById('load_file').addEventListener('change', function (e) {
         let file = document.getElementById('load_file').files[0];
         if (file) {
-            var reader = new FileReader();
+            var reader = track_file_reader(new FileReader());
             reader.onload = function () {
                 /**
                  * Read as array buffer
@@ -1304,6 +1213,7 @@ function run_pseudo3d(flag) {
         peak_xppm: peak_xppm,
         peak_yppm: peak_yppm,
     }, all_files.map(f => f.buffer));
+    document.dispatchEvent(new CustomEvent("colmar:pseudo3d-processing-started"));
 }
 
 function release_webassembly_worker2() {
@@ -2684,21 +2594,24 @@ function update_all_minimized_spectra_display() {
         let btn = document.getElementById("minimize-" + index);
         if (!btn) continue;
         let is_minimized = (btn.innerText.trim().startsWith("+")) || li.classList.contains("spectrum-minimized-compact");
-        let spectrum_div = li.querySelector("div");
-        if (!spectrum_div) continue;
+        let spectrum_div = li.querySelector(":scope > div:not(.windows-spectrum-actions)");
 
         if (is_minimized) {
             li.classList.add("spectrum-minimized-compact");
-            spectrum_div.style.height = "";
-            spectrum_div.style.overflow = "";
+            if (spectrum_div) {
+                spectrum_div.style.height = "";
+                spectrum_div.style.overflow = "";
+            }
             btn.innerText = is_pseudo3d_spectrum(index) ? ("+ " + (index + 1)) : "+";
             if (hsqc_spectra[index] && hsqc_spectra[index].filename) {
                 btn.title = "Restore: " + hsqc_spectra[index].filename + " (Plane: " + (index + 1) + ")";
             }
         } else {
             li.classList.remove("spectrum-minimized-compact");
-            spectrum_div.style.height = "auto";
-            spectrum_div.style.overflow = "";
+            if (spectrum_div) {
+                spectrum_div.style.height = "auto";
+                spectrum_div.style.overflow = "";
+            }
             btn.innerText = "-";
             btn.removeAttribute("title");
         }
@@ -2712,8 +2625,7 @@ function minimize_spectrum(button, index) {
     }
     let spec_el = document.getElementById("spectrum-".concat(index));
     if (!spec_el) return;
-    let spectrum_div = spec_el.querySelector("div");
-    if (!spectrum_div) return;
+    let spectrum_div = spec_el.querySelector(":scope > div:not(.windows-spectrum-actions)");
     let minimize_button = button || document.getElementById("minimize-" + index);
     if (!minimize_button) return;
 
@@ -2723,8 +2635,10 @@ function minimize_spectrum(button, index) {
         // Current state: expanded -> Action: Minimize
         minimize_button.innerText = is_pseudo3d_spectrum(index) ? ("+ " + (index + 1)) : "+";
         spec_el.classList.add("spectrum-minimized-compact");
-        spectrum_div.style.height = "";
-        spectrum_div.style.overflow = "";
+        if (spectrum_div) {
+            spectrum_div.style.height = "";
+            spectrum_div.style.overflow = "";
+        }
 
         if (hsqc_spectra[index] && hsqc_spectra[index].filename) {
             minimize_button.title = "Restore: " + hsqc_spectra[index].filename + " (Plane: " + (index + 1) + ")";
@@ -2750,8 +2664,10 @@ function minimize_spectrum(button, index) {
         minimize_button.innerText = "-";
         minimize_button.removeAttribute("title");
         spec_el.classList.remove("spectrum-minimized-compact");
-        spectrum_div.style.height = "auto";
-        spectrum_div.style.overflow = "";
+        if (spectrum_div) {
+            spectrum_div.style.height = "auto";
+            spectrum_div.style.overflow = "";
+        }
         if (hsqc_spectra[index]) {
             hsqc_spectra[index].visible = true;
         }
@@ -3373,8 +3289,10 @@ function add_to_list(index) {
     contour_color_input.setAttribute("value", new_spectrum.spectrum_color);
     contour_color_input.setAttribute("id", "contour_color-".concat(index));
     contour_color_input.addEventListener("change", (e) => { update_contour_color(e, index, 0); });
-    new_spectrum_div.appendChild(contour_color_label);
-    new_spectrum_div.appendChild(contour_color_input);
+    let contour_color_control = document.createElement("span");
+    contour_color_control.classList.add("windows-contour-color-control");
+    contour_color_control.append(contour_color_label, contour_color_input);
+    new_spectrum_div.appendChild(contour_color_control);
 
     let contour_colormap_checkbox = document.createElement("input");
     contour_colormap_checkbox.setAttribute("type", "checkbox");
@@ -3539,8 +3457,10 @@ function add_to_list(index) {
     contour_color_input_negative.setAttribute("value", new_spectrum.spectrum_color_negative);
     contour_color_input_negative.setAttribute("id", "contour_color_negative-".concat(index));
     contour_color_input_negative.addEventListener("change", (e) => { update_contour_color(e, index, 1); });
-    new_spectrum_div.appendChild(contour_color_label_negative);
-    new_spectrum_div.appendChild(contour_color_input_negative);
+    let contour_color_control_negative = document.createElement("span");
+    contour_color_control_negative.classList.add("windows-contour-color-control");
+    contour_color_control_negative.append(contour_color_label_negative, contour_color_input_negative);
+    new_spectrum_div.appendChild(contour_color_control_negative);
 
     /**
      * For experimental spectra:
@@ -5663,7 +5583,7 @@ function load_peak_list(spectrum_index) {
     }
 
     let file = file_input.files[0];
-    let reader = new FileReader();
+    let reader = track_file_reader(new FileReader());
     reader.onload = function (e) {
         let peak_list = new cpeaks();
         /**
@@ -6702,42 +6622,16 @@ async function run_ann_phase_correction_for_spectrum(s, options) {
 
         const ft2ArrayBuffer = data.buffer;
 
-        const pipeline = window.NUS2DPhasePipeline;
-        const tf = window.tf;
-        if (!pipeline || !tf) {
-            throw new Error("TensorFlow.js or NUS2DPhasePipeline not loaded.");
-        }
+        const { p0, p1, valid } = await Colmar2D.runTfjsPhaseCorrection(ft2ArrayBuffer, numRounds);
 
-        const modelUrl = 'js/model17_tfjs/model.json';
-
-        if (!tfjs_2d_normal_model) {
-            tfjs_2d_normal_model = await pipeline.loadModel(tf, modelUrl);
-        }
-
-        const result = await pipeline.runFromFt2({
-            tf: tf,
-            ft2ArrayBuffer: ft2ArrayBuffer,
-            model: tfjs_2d_normal_model,
-            modelUrl: modelUrl,
-            numRounds: numRounds,
-        });
-
-        const finalPhases = result.final_wls_phase_left_right ? result.final_wls_phase_left_right[0] : null;
-        let p0 = 0.0;
-        let p1 = 0.0;
-
-        if (finalPhases && Number.isFinite(finalPhases[0]) && Number.isFinite(finalPhases[1])) {
-            const leftEdge = finalPhases[0];
-            const rightEdge = finalPhases[1];
-            p0 = leftEdge;
-            p1 = rightEdge - leftEdge;
-            console.log(`[ANN Phase] Applied Total Correction: left=${leftEdge.toFixed(2)}°, right=${rightEdge.toFixed(2)}° | NMRPipe P0=${p0.toFixed(2)}°, P1=${p1.toFixed(2)}°`);
-        } else {
+        if (!valid) {
             console.warn("[ANN Reprocess] Auto phase prediction returned NaN or invalid values. Falling back to 0.0 direct phase correction.");
             if (log_div) {
                 log_div.value += "[WARNING] Auto phase prediction returned NaN or invalid values. Falling back to 0.0 direct phase correction.\n";
                 log_div.scrollTop = log_div.scrollHeight;
             }
+        } else {
+            console.log(`[ANN Phase] Applied P0=${p0.toFixed(2)}°, P1=${p1.toFixed(2)}°`);
         }
 
         const phase_deg = [[p0, p1], [0.0, 0.0]];
@@ -7286,6 +7180,7 @@ function reprocess_spectrum(self, spectrum_index) {
         current_reprocess_spectrum_index = spectrum_index;
         if (main_plot) main_plot.current_reprocess_spectrum_index = spectrum_index;
         set_current_spectrum(spectrum_index);
+        document.dispatchEvent(new CustomEvent("colmar:fid-edit-started"));
 
 
         /**
@@ -7893,6 +7788,7 @@ let pseudo3d_profile_plot_instance = null;
 let pseudo3d_profile_resize_observer = null;
 let chemex_virtual_files_synced = false;
 let sim_debounce_timer = null;
+let sim_debounce_release = null;
 let sim_panel_events_initialized = false;
 
 function is_pseudo3d_active() {
@@ -8813,8 +8709,19 @@ function trigger_single_peak_simulation(peakIndex) {
     if (sim_debounce_timer) {
         clearTimeout(sim_debounce_timer);
     }
+    if (sim_debounce_release) {
+        sim_debounce_release();
+        sim_debounce_release = null;
+    }
+    const releasePendingSimulation = typeof window.colmarBeginChemexJob === "function"
+        ? window.colmarBeginChemexJob()
+        : () => {};
+    sim_debounce_release = releasePendingSimulation;
 
     sim_debounce_timer = setTimeout(async () => {
+        sim_debounce_timer = null;
+        const releaseChemexJob = sim_debounce_release || (() => {});
+        sim_debounce_release = null;
         const params = get_single_peak_sim_params_from_ui();
         const badge = document.getElementById('chemex_sim_status_badge');
         const notice = document.getElementById('chemex_sim_notice');
@@ -8842,9 +8749,14 @@ function trigger_single_peak_simulation(peakIndex) {
                 const msg = e.data || {};
                 if (msg.type === "simulation_update_result" && msg.residue === (peakIndex + "N")) {
                     worker.removeEventListener("message", simHandler);
-                    apply_simulation_result_to_plot(peakIndex, msg.data, params);
+                    try {
+                        apply_simulation_result_to_plot(peakIndex, msg.data, params);
+                    } finally {
+                        releaseChemexJob();
+                    }
                 } else if (msg.type === "simulation_update_error" && msg.residue === (peakIndex + "N")) {
                     worker.removeEventListener("message", simHandler);
+                    releaseChemexJob();
                     console.warn("Simulation error for peak #" + peakIndex + ":", msg.error);
                     if (badge) {
                         badge.innerText = 'Sim Error';
@@ -8860,6 +8772,7 @@ function trigger_single_peak_simulation(peakIndex) {
                 }
             };
             worker.addEventListener("message", simHandler);
+            worker.addEventListener("error", releaseChemexJob, { once: true });
 
             worker.postMessage({
                 type: "simulate_residue",
@@ -8868,6 +8781,7 @@ function trigger_single_peak_simulation(peakIndex) {
                 baseDir: "."
             });
         } catch (err) {
+            releaseChemexJob();
             console.error("Failed to run live simulation:", err);
             if (badge) {
                 badge.innerText = 'Initial Guess';
@@ -8973,6 +8887,9 @@ async function run_single_peak_chemex_fit(peakIndex) {
     const notice = document.getElementById('chemex_sim_notice');
 
     const params = get_single_peak_sim_params_from_ui();
+    const releaseChemexJob = typeof window.colmarBeginChemexJob === "function"
+        ? window.colmarBeginChemexJob()
+        : () => {};
 
     if (fitBtn) {
         fitBtn.disabled = true;
@@ -9001,6 +8918,7 @@ async function run_single_peak_chemex_fit(peakIndex) {
             const msg = e.data || {};
             if (msg.type === "fit_complete_with_params" && msg.residue === residue) {
                 worker.removeEventListener("message", singleFitHandler);
+                releaseChemexJob();
                 if (fitBtn) {
                     fitBtn.disabled = false;
                     fitBtn.innerText = '⚡ Fit This Peak Only';
@@ -9061,6 +8979,7 @@ async function run_single_peak_chemex_fit(peakIndex) {
 
             } else if (msg.type === "user_fit_error" && msg.residue === residue) {
                 worker.removeEventListener("message", singleFitHandler);
+                releaseChemexJob();
                 if (fitBtn) {
                     fitBtn.disabled = false;
                     fitBtn.innerText = '⚡ Fit This Peak Only';
@@ -9082,6 +9001,7 @@ async function run_single_peak_chemex_fit(peakIndex) {
         };
 
         worker.addEventListener("message", singleFitHandler);
+    worker.addEventListener("error", releaseChemexJob, { once: true });
 
         worker.postMessage({
             type: "fit_from_user_params",
@@ -9092,6 +9012,7 @@ async function run_single_peak_chemex_fit(peakIndex) {
         });
 
     } catch (err) {
+        releaseChemexJob();
         if (fitBtn) {
             fitBtn.disabled = false;
             fitBtn.innerText = '⚡ Fit This Peak Only';
@@ -9570,7 +9491,7 @@ function toggle_cest_filter_multi_peaks() {
 function load_cest_offsets_file(inputEl) {
     if (!inputEl || !inputEl.files || inputEl.files.length === 0) return;
     const file = inputEl.files[0];
-    const reader = new FileReader();
+    const reader = track_file_reader(new FileReader());
 
     reader.onload = function (e) {
         const text = e.target.result;
@@ -10297,6 +10218,7 @@ function run_chemex_only() {
     }
 
     chemex_is_running = true;
+    window.colmarChemexBusy = true;
     let btnRun = document.getElementById("button_run_chemex");
     let btnGen = document.getElementById("button_gen_chemex_input");
     let statusEl = document.getElementById("cest_result");
@@ -10312,6 +10234,7 @@ function run_chemex_only() {
             if (msg.type === "fit_all_complete") {
                 chemex_worker.removeEventListener("message", fitHandler);
                 chemex_is_running = false;
+                window.colmarChemexBusy = false;
                 chemex_virtual_files_synced = true;
                 if (btnRun) btnRun.disabled = false;
                 if (btnGen) btnGen.disabled = false;
@@ -10358,6 +10281,7 @@ function run_chemex_only() {
             } else if (msg.type === "fit_all_error") {
                 chemex_worker.removeEventListener("message", fitHandler);
                 chemex_is_running = false;
+                window.colmarChemexBusy = false;
                 if (btnRun) btnRun.disabled = false;
                 if (btnGen) btnGen.disabled = false;
                 if (statusEl) {
@@ -10385,6 +10309,7 @@ function run_chemex_only() {
         });
     }).catch(err => {
         chemex_is_running = false;
+        window.colmarChemexBusy = false;
         if (btnRun) btnRun.disabled = false;
         if (btnGen) btnGen.disabled = false;
         if (statusEl) {
@@ -10410,6 +10335,7 @@ function download_chemex_cest_results() {
         const msg = e.data || {};
         if (msg.type === "output_zip_ready") {
             chemex_worker.removeEventListener("message", zipHandler);
+            window.colmarChemexBusy = false;
             if (statusEl) statusEl.innerHTML = '<span style="color: #2e7d32;">Results zip downloaded.</span>';
 
             let byteCharacters = atob(msg.zipBase64);
@@ -10429,12 +10355,14 @@ function download_chemex_cest_results() {
             URL.revokeObjectURL(url);
         } else if (msg.type === "zip_error") {
             chemex_worker.removeEventListener("message", zipHandler);
+            window.colmarChemexBusy = false;
             if (statusEl) statusEl.innerHTML = `<span style="color: #d32f2f;">Zip packaging error: ${msg.error}</span>`;
             alert("Failed to package ChemEx results: " + msg.error);
         }
     };
 
     chemex_worker.addEventListener("message", zipHandler);
+    window.colmarChemexBusy = true;
     chemex_worker.postMessage({ type: "get_output_zip", outputDir: "Output" });
 }
 
@@ -10539,12 +10467,17 @@ function get_current_peak_object() {
 
 
 function show_peak_table() {
+    let peak_area = document.getElementById('peak_area');
+    if (window.colmarWindowsPeakTableEnabled === false) {
+        if (peak_area) peak_area.style.display = "none";
+        return;
+    }
+
     unselect_peak_row();
     /**
      * Step 1, clear current peak_table.
      * Get peak_area's all table children and remove them
      */
-    let peak_area = document.getElementById('peak_area');
     let table = peak_area.getElementsByTagName('table')[0];
     let peaks_object = get_current_peak_object();
 
@@ -10917,6 +10850,20 @@ if (wa_msg_observer_target) {
 }
 
 /**
+ * Shows or hides the floating background log area.
+ */
+function toggle_log_visibility() {
+    const log_area = document.getElementById("log_area");
+    const toggle_button = document.getElementById("button_toggle_log");
+    if (!log_area || !toggle_button) return;
+
+    const is_visible = window.getComputedStyle(log_area).display !== "none";
+    log_area.style.display = is_visible ? "none" : "flex";
+    toggle_button.textContent = is_visible ? "Show log" : "Hide log";
+    toggle_button.setAttribute("aria-expanded", String(!is_visible));
+}
+
+/**
  * Minimizes or restores the floating background log area.
  */
 function toggle_log_minimize() {
@@ -10951,42 +10898,49 @@ function make_log_movable() {
     const header = log_area ? log_area.querySelector(".log-header") : null;
     if (!log_area || !header) return;
 
-    let startX, startY, initialLeft, initialTop;
-
-    header.onmousedown = function (e) {
-        // If clicking on a button inside the header, don't drag
-        if (e.target.tagName.toLowerCase() === 'button') {
+    header.onpointerdown = function (event) {
+        if (event.button !== 0 || event.target.closest("button")) {
             return;
         }
-        e = e || window.event;
-        e.preventDefault();
+        event.preventDefault();
 
-        // Initial mouse position
-        startX = e.clientX;
-        startY = e.clientY;
+        const rect = log_area.getBoundingClientRect();
+        const grabX = event.clientX - rect.left;
+        const grabY = event.clientY - rect.top;
+        const pointerId = event.pointerId;
 
-        // Current element position
-        let rect = log_area.getBoundingClientRect();
-        initialLeft = rect.left;
-        initialTop = rect.top;
+        log_area.style.top = `${rect.top}px`;
+        log_area.style.left = `${rect.left}px`;
+        log_area.style.right = "auto";
+        log_area.style.bottom = "auto";
 
-        document.onmouseup = function () {
-            document.onmouseup = null;
-            document.onmousemove = null;
+        if (typeof header.setPointerCapture === "function") {
+            header.setPointerCapture(pointerId);
+        }
+
+        const moveLog = moveEvent => {
+            if (moveEvent.pointerId !== pointerId) return;
+            const maxLeft = Math.max(0, window.innerWidth - log_area.offsetWidth);
+            const maxTop = Math.max(0, window.innerHeight - log_area.offsetHeight);
+            const left = Math.min(maxLeft, Math.max(0, moveEvent.clientX - grabX));
+            const top = Math.min(maxTop, Math.max(0, moveEvent.clientY - grabY));
+            log_area.style.left = `${left}px`;
+            log_area.style.top = `${top}px`;
         };
 
-        document.onmousemove = function (e) {
-            e = e || window.event;
-            e.preventDefault();
-
-            // Calculate distance moved
-            let dx = e.clientX - startX;
-            let dy = e.clientY - startY;
-
-            // Apply new position
-            log_area.style.top = (initialTop + dy) + "px";
-            log_area.style.left = (initialLeft + dx) + "px";
+        const stopMovingLog = endEvent => {
+            if (endEvent.pointerId !== pointerId) return;
+            header.removeEventListener("pointermove", moveLog);
+            header.removeEventListener("pointerup", stopMovingLog);
+            header.removeEventListener("pointercancel", stopMovingLog);
+            if (header.hasPointerCapture(pointerId)) {
+                header.releasePointerCapture(pointerId);
+            }
         };
+
+        header.addEventListener("pointermove", moveLog);
+        header.addEventListener("pointerup", stopMovingLog);
+        header.addEventListener("pointercancel", stopMovingLog);
     };
 }
 
@@ -11491,7 +11445,7 @@ function retry_assignment_transfer() {
 function load_assignment_file(inputElement) {
     if (!inputElement || !inputElement.files || inputElement.files.length === 0) return;
     const file = inputElement.files[0];
-    const reader = new FileReader();
+    const reader = track_file_reader(new FileReader());
     reader.onload = function (e) {
         last_loaded_assignment_text = e.target.result;
         last_loaded_assignment_filename = file.name;

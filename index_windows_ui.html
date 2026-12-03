@@ -1,0 +1,266 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>COLMARvista 2D - Windows UI</title>
+    <link rel="shortcut icon" type="image/x-icon" href="favicon.ico">
+    <link rel="stylesheet" href="colmarview.css?v=20260928_7">
+    <link rel="stylesheet" href="2d_app_view.css?v=20261126_1">
+    <style>
+        :root {
+            --window-bg: #f3f6fa;
+            --panel-bg: #ffffff;
+            --bar-bg: rgba(255, 255, 255, 0.94);
+            --border: #cbd5e1;
+            --text: #1f2937;
+            --muted: #64748b;
+            --accent: #0067c0;
+            --accent-soft: #e5f1fb;
+            --shadow: 0 8px 24px rgba(15, 23, 42, 0.14);
+            --font: "Segoe UI Variable", "Segoe UI", system-ui, sans-serif;
+        }
+
+        * { box-sizing: border-box; }
+
+        html, body {
+            width: 100%;
+            height: 100%;
+            margin: 0;
+            overflow: hidden;
+            font-family: var(--font);
+            color: var(--text);
+            background: radial-gradient(circle at 50% 0%, #eef5fc 0%, #d7e3ef 100%);
+        }
+
+        body { display: flex; flex-direction: column; }
+
+        #app-topbar {
+            flex: 0 0 auto;
+            background: var(--bar-bg);
+            border-bottom: 1px solid var(--border);
+            box-shadow: 0 2px 8px rgba(15, 23, 42, 0.08);
+            backdrop-filter: blur(16px);
+            z-index: 2;
+        }
+
+        .titlebar {
+            height: 34px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 0 14px;
+            border-bottom: 1px solid #e2e8f0;
+            font-size: 13px;
+        }
+
+        .brand { display: flex; align-items: center; gap: 8px; font-weight: 650; }
+        .brand-mark { color: var(--accent); font-size: 17px; }
+        .titlebar-left { display: flex; align-items: center; gap: 18px; min-width: 0; }
+        .app-nav { display: flex; align-items: center; gap: 4px; overflow-x: auto; white-space: nowrap; }
+        .app-nav a { padding: 4px 7px; color: #475569; border-radius: 4px; text-decoration: none; font-size: 11px; }
+        .app-nav a:hover, .app-nav a.active { color: #075b9e; background: var(--accent-soft); }
+        .window-state { color: var(--muted); font-size: 11px; }
+        .ui-switch { display: flex; align-items: center; gap: 7px; color: #475569; font-size: 11px; cursor: pointer; }
+        .ui-switch input { accent-color: var(--accent); cursor: pointer; }
+
+        .ribbon {
+            min-height: 68px;
+            display: flex;
+            align-items: stretch;
+            gap: 3px;
+            padding: 4px 6px;
+            overflow-x: auto;
+        }
+
+        .ribbon-group {
+            display: flex;
+            align-items: center;
+            gap: 2px;
+            padding: 0 3px 0 2px;
+            border-right: 1px solid #e2e8f0;
+        }
+
+        .ribbon-group:last-child { border-right: 0; }
+
+        .ribbon-command {
+            min-width: 54px;
+            height: 44px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            gap: 2px;
+            padding: 3px 4px;
+            color: #334155;
+            background: transparent;
+            border: 1px solid transparent;
+            border-radius: 4px;
+            cursor: pointer;
+            font: inherit;
+            font-size: 10px;
+            white-space: nowrap;
+        }
+
+        .ribbon-command:hover { background: var(--accent-soft); border-color: #b7d4ee; color: #075b9e; }
+        .ribbon-command:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+        .command-icon { font-size: 16px; line-height: 1; color: var(--accent); }
+        .ribbon-command[data-command="plot-controls"] { min-width: 52px; }
+        .ribbon-command[data-command="plot-controls"] > span:last-child { max-width: 48px; white-space: normal; text-align: center; line-height: 1; }
+        .ribbon-command[data-command="peak-editing"] { min-width: 52px; }
+        .ribbon-command[data-command="peak-editing"] > span:last-child { max-width: 48px; white-space: normal; text-align: center; line-height: 1; }
+        .ribbon-command[data-command="spec-edit"] { min-width: 52px; }
+        .ribbon-command[data-command="spec-edit"] > span:last-child { max-width: 48px; white-space: normal; text-align: center; line-height: 1; }
+        .ribbon-command[data-command="magnifier-toggle"][aria-pressed="true"] { background: var(--accent-soft); border-color: #b7d4ee; color: #075b9e; }
+        .ribbon-command[data-command="peaks"][aria-pressed="true"] { background: var(--accent-soft); border-color: #b7d4ee; color: #075b9e; }
+        .command-image { width: 18px; height: 18px; object-fit: contain; }
+
+        #workspace {
+            position: relative;
+            flex: 1 1 auto;
+            min-height: 0;
+            padding: 10px;
+        }
+
+        #app-view-root {
+            position: relative;
+            width: 100%;
+            height: 100%;
+            display: block;
+            overflow: auto;
+            border: 1px solid var(--border);
+            border-radius: 7px;
+            background: var(--panel-bg);
+            box-shadow: var(--shadow);
+        }
+
+        html.legacy-ui-mode, html.legacy-ui-mode body { width: auto; height: auto; min-height: 100%; overflow: auto; }
+        html.legacy-ui-mode body { display: block; color: #000; background: #fff; font-family: Arial, sans-serif; }
+        html.legacy-ui-mode #app-topbar, html.legacy-ui-mode #statusbar { display: none !important; }
+        html.legacy-ui-mode #workspace { display: block; min-height: 0; padding: 0; overflow: visible; }
+        html.legacy-ui-mode #app-view-root { position: static; width: 100%; height: auto; min-height: 0; overflow: visible; border: 0; border-radius: 0; background: transparent; box-shadow: none; }
+        html.legacy-ui-mode .windows-panel-close,
+        html.legacy-ui-mode .windows-spectrum-actions,
+        html.legacy-ui-mode .windows-spectrum-list-toggle,
+        html.legacy-ui-mode #windows-spectrum-dialog,
+        html.legacy-ui-mode #windows-spectrum-backdrop,
+        html.legacy-ui-mode #plot_control_backdrop { display: none !important; }
+        html.legacy-ui-mode .windows-spectrum-sidebar-legacy-label { display: inline !important; }
+
+        #statusbar {
+            flex: 0 0 30px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 12px;
+            padding: 0 12px;
+            color: var(--muted);
+            background: rgba(255, 255, 255, 0.88);
+            border-top: 1px solid var(--border);
+            font-size: 11px;
+        }
+
+        .status-ready { color: #18794e; font-weight: 650; }
+        .status-right { display: flex; gap: 14px; }
+
+        @media (max-width: 720px) {
+            .ribbon { min-height: 56px; }
+            .ribbon-command { min-width: 54px; height: 40px; font-size: 9px; }
+            .command-icon { font-size: 14px; }
+            .window-state, .status-right { display: none; }
+        }
+    </style>
+</head>
+<body>
+    <header id="app-topbar">
+        <div class="titlebar">
+            <div class="titlebar-left">
+                <div class="brand"><span class="brand-mark">[C]</span><span>COLMARvista</span></div>
+                <nav class="app-nav" aria-label="COLMARvista applications">
+                    <a class="active" href="index_windows_ui.html">2D</a>
+                    <a href="index_1d.html">1D</a>
+                    <a href="index_2d_3dview.html">2D 3D view</a>
+                    <a href="index_3d.html">3D</a>
+                    <a href="index_document.html" target="_blank" rel="noopener">Document</a>
+                    <a href="about.html">About</a>
+                    <a href="index.html" data-ui-mode="legacy">Old UI</a>
+                </nav>
+            </div>
+            <label class="ui-switch" title="Switch between the Windows-style UI and the original interface">
+                <input id="ui-mode-toggle" type="checkbox" checked>
+                <span>Windows UI</span>
+            </label>
+        </div>
+        <nav class="ribbon" aria-label="Application commands">
+            <div class="ribbon-group">
+                <button class="ribbon-command" type="button" data-command="save" title="Save current session">
+                    <span class="command-icon">[S]</span><span>Save session</span>
+                </button>
+                <button class="ribbon-command" type="button" data-command="load" title="Load a saved session">
+                    <span class="command-icon">[L]</span><span>Load session</span>
+                </button>
+            </div>
+            <div class="ribbon-group">
+                <button class="ribbon-command" type="button" data-command="fid" aria-expanded="false" title="Open Bruker time-domain processing">
+                    <span class="command-icon">[F]</span><span>FID process</span>
+                </button>
+                <button class="ribbon-command" type="button" data-command="spectrum" title="Select FT2 spectrum files">
+                    <span class="command-icon">[2D]</span><span>Load FT2</span>
+                </button>
+            </div>
+            <div class="ribbon-group" aria-label="View controls">
+                <button class="ribbon-command" type="button" data-command="zoom-reset" title="Reset all zoom">
+                    <span class="command-icon">[Z]</span><span>Reset zoom</span>
+                </button>
+                <button class="ribbon-command" type="button" data-command="zoom-back" title="Return to the previous zoom">
+                    <span class="command-icon">[&lt;]</span><span>Zoom back</span>
+                </button>
+                <button class="ribbon-command" type="button" data-command="zoom-out" title="Zoom out 120%">
+                    <span class="command-icon">[-]</span><span>Zoom out</span>
+                </button>
+                <button class="ribbon-command" type="button" data-command="plot-controls" aria-controls="plot_control_dialog" aria-expanded="false" title="Show or hide plot controls">
+                    <span class="command-icon">[C]</span><span>Plot controls</span>
+                </button>
+                <button class="ribbon-command" type="button" data-command="spec-edit" aria-controls="spec_edit_dialog" aria-expanded="false" title="Show baseline, phase correction and indirect-dimension controls">
+                    <span class="command-icon">[SE]</span><span>Spect edit</span>
+                </button>
+                <button class="ribbon-command" type="button" data-command="magnifier-toggle" aria-controls="magnifier_settings_dialog" aria-pressed="false" title="Click to toggle magnifier; press and hold for size and ratio settings">
+                    <img class="command-image" src="img/magnifying_glass_icon.png" alt="">
+                    <span>Magnifier</span>
+                </button>
+            </div>
+            <div class="ribbon-group">
+                <button class="ribbon-command" type="button" data-command="pseudo3d" aria-expanded="false" title="Open pseudo-3D and fitting tools">
+                    <span class="command-icon">[3D]</span><span>Pseudo-3D</span>
+                </button>
+                <button class="ribbon-command" type="button" data-command="transfer" aria-expanded="false" title="Open assignment transfer tools">
+                    <span class="command-icon">[T]</span><span>Transfer</span>
+                </button>
+            </div>
+            <div class="ribbon-group">
+                <button class="ribbon-command" type="button" data-command="peaks" aria-pressed="false" title="Show the peak table">
+                    <span class="command-icon">[P]</span><span>Peak table</span>
+                </button>
+                <button class="ribbon-command" type="button" data-command="peak-editing" aria-controls="peak_editing_dialog" aria-expanded="false" title="Show or hide peak editing options">
+                    <span class="command-icon">[E]</span><span>Peak editing</span>
+                </button>
+                <button class="ribbon-command" type="button" data-command="log" aria-expanded="false" title="Show processing log">
+                    <span class="command-icon">[=]</span><span>Processing log</span>
+                </button>
+            </div>
+        </nav>
+    </header>
+
+    <main id="workspace">
+        <div id="app-view-root"></div>
+    </main>
+
+    <footer id="statusbar">
+        <span>Workspace: <strong>2D spectrum analysis</strong></span>
+        <span class="status-ready">Application ready</span>
+        <span class="status-right"><span>Native processing controls</span><span>Windows UI</span></span>
+    </footer>
+
+    <script src="js/2d_bootstrap.js?v=20261127_35" data-controller="windows"></script>
+</body>
+</html>
