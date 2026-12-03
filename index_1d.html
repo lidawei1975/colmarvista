@@ -33,14 +33,49 @@
         html.windows-ui-1d #section2 > .drop-area-neighbor:not(#spectra_list), html.windows-ui-1d #section2 > .drop-area { width: 100% !important; max-width: none !important; margin: 6px 0 !important; }
         html.windows-ui-1d #spectra_list { position: absolute !important; top: 8px !important; left: 8px !important; right: auto !important; bottom: 8px !important; width: 220px !important; min-width: 0 !important; max-width: 220px !important; height: auto !important; max-height: none !important; margin: 0 !important; overflow: auto !important; }
         html.windows-ui-1d #section2 > .flex-container { display: block !important; width: calc(100% - 238px) !important; min-width: 0 !important; margin: 0 0 0 238px !important; }
+        html.windows-ui-1d #spectra_list { position: absolute !important; top: 8px !important; left: 8px !important; right: auto !important; bottom: 8px !important; width: 220px !important; min-width: 0 !important; max-width: 220px !important; height: auto !important; max-height: none !important; margin: 0 !important; padding: 8px !important; overflow: auto !important; border: 1px solid var(--one-d-border) !important; border-radius: 6px !important; background: #fff !important; box-shadow: 0 2px 7px rgba(15,23,42,.06) !important; box-sizing: border-box !important; }
+        html.windows-ui-1d #spectra_list h4 { margin: 0 0 8px !important; font-size: 13px !important; }
+        html.windows-ui-1d #spectra_list_ol { display: none !important; }
+        #windows-1d-spectra-list { display: none; margin: 0; padding: 0; list-style: none; }
+        html.windows-ui-1d #windows-1d-spectra-list { display: block; }
+        #windows-1d-spectra-list > li { margin: 0 0 5px; }
+        #windows-1d-spectra-list > li.windows-1d-spectrum-child { margin-left: 18px; }
+        #windows-1d-spectrum-dialog-content label { display: inline-flex; align-items: center; gap: 6px; margin: 4px 10px 4px 0; }
+        #windows-1d-spectrum-dialog-content input[type="number"] { width: 75px; }
+        #windows-1d-spectrum-dialog-content button { margin: 4px 6px 4px 0; }
+        html.windows-ui-1d #spectra_list_ol { margin: 0; padding: 0; list-style: none; }
+        html.windows-ui-1d #spectra_list_ol li.windows-1d-spectrum-row { display: flex !important; flex-direction: column; width: 100% !important; margin: 0 0 5px !important; padding: 0 !important; list-style: none !important; }
+        html.windows-ui-1d #spectra_list_ol li.windows-1d-spectrum-row > .windows-1d-spectrum-controls { display: none !important; }
+        html.windows-ui-1d #spectra_list_ol ol.windows-1d-reconstructed-list { margin: 5px 0 0 !important; padding: 0 0 0 18px !important; list-style: none !important; }
+        .windows-1d-spectrum-actions { display: flex; align-items: stretch; gap: 4px; min-width: 0; }
+        .windows-1d-visibility-toggle { display: grid; grid-template-columns: 24px minmax(0, 1fr) 14px; align-items: center; gap: 6px; flex: 1 1 auto; min-width: 0; padding: 6px; overflow: hidden; border: 1px solid #cbd5e1; border-radius: 4px; background: #fff; color: #334155; cursor: pointer; font: inherit; font-size: 11px; text-align: left; }
+        .windows-1d-visibility-toggle:hover, .windows-1d-details-button:hover { border-color: #3182ce; background: #eaf4fd; color: #075b9e; }
+        .windows-1d-spectrum-hidden .windows-1d-visibility-toggle { background: #e5e7eb; color: #64748b; }
+        .windows-1d-spectrum-index { text-align: center; font-weight: 650; }
+        .windows-1d-spectrum-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .windows-1d-spectrum-status { color: #18864b; text-align: center; font-size: 10px; }
+        .windows-1d-spectrum-hidden .windows-1d-spectrum-status { color: #94a3b8; }
+        .windows-1d-details-button { flex: 0 0 auto; min-width: 32px; padding: 4px 8px; border: 1px solid #cbd5e1; border-radius: 4px; background: #f8fafc; color: #334155; cursor: pointer; font: inherit; font-size: 11px; }
+        #windows-1d-spectrum-dialog { display: none; position: fixed; top: 50%; left: 50%; z-index: 10020; width: min(1050px, calc(100vw - 32px)); max-height: calc(100vh - 40px); overflow: auto; transform: translate(-50%, -50%); padding: 12px; border: 1px solid #94a3b8; border-radius: 7px; background: #fff; box-shadow: 0 16px 48px rgba(15,23,42,.28); font-size: 13px; }
+        #windows-1d-spectrum-dialog.windows-1d-spectrum-dialog-open { display: block; }
+        .one-d-spectrum-dialog-header { position: sticky; top: -12px; z-index: 1; display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: -12px -12px 10px; padding: 10px 12px; border-bottom: 1px solid #cbd5e1; background: #fff; }
+        #windows-1d-spectrum-dialog-content > .windows-1d-spectrum-controls { display: block !important; position: static !important; width: auto !important; height: auto !important; overflow: visible !important; margin: 0 !important; padding: 0 !important; border: 0 !important; background: transparent !important; box-shadow: none !important; }
+        #windows-1d-spectrum-dialog .draggable, #windows-1d-spectrum-dialog button[id^="minimize-"] { display: none !important; }
+        @media (max-width: 720px) {
+            html.windows-ui-1d #spectra_list { width: 160px !important; max-width: 160px !important; }
+            html.windows-ui-1d #section2 > .flex-container { width: calc(100% - 178px) !important; margin-left: 178px !important; }
+        }
         html.windows-ui-1d #plot { width: 100% !important; min-width: 0 !important; margin: 0 !important; border: 1px solid #94a3b8 !important; border-radius: 6px !important; background: #fff !important; box-shadow: 0 2px 7px rgba(15,23,42,.06) !important; }
         html.windows-ui-1d #plot_1d { width: 100% !important; height: max(420px, calc(100vh - 240px)) !important; max-height: 900px; box-sizing: border-box; }
         html.windows-ui-1d #plot_1d_instructions { display: none !important; }
+        html.windows-ui-1d #button_minimize_fid_area { display: none !important; }
         html.windows-ui-1d #plot > div:first-child { display: none !important; }
         html.windows-ui-1d #plot.windows-1d-controls-open > div:first-child { position: fixed !important; top: 50% !important; left: 50% !important; z-index: 10003 !important; display: block !important; width: min(960px, calc(100vw - 32px)) !important; max-height: calc(100vh - 48px) !important; overflow: auto !important; transform: translate(-50%, -50%) !important; padding: 16px !important; border: 1px solid #94a3b8 !important; border-radius: 7px !important; background: #fff !important; box-shadow: 0 16px 48px rgba(15,23,42,.28) !important; }
         html.windows-ui-1d #plot.windows-1d-controls-open::before { content: "Plot controls"; display: block; padding: 4px 0 10px; margin-bottom: 10px; border-bottom: 1px solid #e2e8f0; font-weight: 650; }
-        html.windows-ui-1d #load_and_save.windows-1d-panel-open, html.windows-ui-1d #fid_file_area.windows-1d-panel-open, html.windows-ui-1d #file_area.windows-1d-panel-open, html.windows-ui-1d #peak_area.windows-1d-panel-open, html.windows-ui-1d #log_area.windows-1d-panel-open { position: fixed !important; top: 50% !important; left: 50% !important; z-index: 10002 !important; display: block !important; width: min(900px, calc(100vw - 32px)) !important; max-width: calc(100vw - 32px) !important; max-height: calc(100vh - 40px) !important; height: auto !important; overflow: auto !important; transform: translate(-50%, -50%) !important; margin: 0 !important; padding: 14px !important; border: 1px solid #94a3b8 !important; border-radius: 7px !important; background: #fff !important; box-shadow: 0 16px 48px rgba(15,23,42,.26) !important; }
-        html.windows-ui-1d #peak_area.windows-1d-panel-open { width: min(1100px, calc(100vw - 32px)) !important; }
+        html.windows-ui-1d #load_and_save.windows-1d-panel-open, html.windows-ui-1d #fid_file_area.windows-1d-panel-open, html.windows-ui-1d #file_area.windows-1d-panel-open, html.windows-ui-1d #log_area.windows-1d-panel-open { position: fixed !important; top: 50% !important; left: 50% !important; z-index: 10002 !important; display: block !important; width: min(900px, calc(100vw - 32px)) !important; max-width: calc(100vw - 32px) !important; max-height: calc(100vh - 40px) !important; height: auto !important; overflow: auto !important; transform: translate(-50%, -50%) !important; margin: 0 !important; padding: 14px !important; border: 1px solid #94a3b8 !important; border-radius: 7px !important; background: #fff !important; box-shadow: 0 16px 48px rgba(15,23,42,.26) !important; }
+        #peak_area { position: fixed; top: 140px; left: 60px; z-index: 10001; width: 700px; height: 420px; max-width: calc(100vw - 16px); max-height: calc(100vh - 16px); margin: 0; overflow: auto; background: #fff; box-shadow: 0 12px 32px rgba(15,23,42,.28); resize: both; }
+        #peak_area .floating-panel-handle { cursor: move; user-select: none; }
+        html.windows-ui-1d #peak_area.windows-1d-panel-open { display: block !important; padding: 14px; border: 1px solid #94a3b8; border-radius: 7px; }
         html.windows-ui-1d #log_area.windows-1d-panel-open { width: min(560px, calc(100vw - 32px)) !important; }
         html.windows-ui-1d .windows-1d-panel-hidden, html.windows-ui-1d #peak_area.windows-1d-panel-hidden, html.windows-ui-1d #log_area.windows-1d-panel-hidden { display: none !important; }
         .one-d-panel-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: -2px 0 12px; padding-bottom: 8px; border-bottom: 1px solid #e2e8f0; font-weight: 650; }
@@ -364,8 +399,10 @@
     <script type="text/javascript" src="js/tutorial.js"></script>
     <script type="text/javascript" src="js/webdp1d_cpp.js"></script>
     <script type="text/javascript" src="js/tooltips.js?v=20261014_1"></script>
-    <script type="text/javascript" src="js/1d.js?v=20261127_4"></script>
-    <script type="text/javascript" src="js/1d_windows_ui.js?v=20261127_4"></script>
+    <script type="text/javascript" src="js/shared/floating_panel.js"></script>
+    <script type="text/javascript" src="js/1d.js?v=20261129_1"></script>
+    <script type="text/javascript" src="js/1d_spectrum_windows.js?v=20261129_1"></script>
+    <script type="text/javascript" src="js/1d_windows_ui.js?v=20261129_1"></script>
     </div>
 </body>
 

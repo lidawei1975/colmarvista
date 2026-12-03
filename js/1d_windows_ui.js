@@ -87,6 +87,171 @@
         panel.insertBefore(header, panel.firstChild);
     }
 
+    function initializeSpectrumSidebar() {
+        const list = document.getElementById("spectra_list_ol");
+        if (!list || list.dataset.windows1dReady) return;
+        list.dataset.windows1dReady = "true";
+
+        const host = document.createElement("section");
+        host.id = "windows-1d-spectrum-dialog";
+        host.setAttribute("role", "dialog");
+        host.setAttribute("aria-modal", "true");
+        host.setAttribute("aria-hidden", "true");
+        host.setAttribute("aria-labelledby", "windows-1d-spectrum-title");
+        const header = document.createElement("header");
+        header.className = "one-d-spectrum-dialog-header";
+        const title = document.createElement("strong");
+        title.id = "windows-1d-spectrum-title";
+        const close = closeButton("spectrum details", () => closeDetails());
+        header.append(title, close);
+        const content = document.createElement("div");
+        content.id = "windows-1d-spectrum-dialog-content";
+        host.append(header, content);
+        document.body.appendChild(host);
+
+        const controlsByRow = new WeakMap();
+        let activeDetails = null;
+
+        function closeDetails(restoreFocus = true) {
+            if (!activeDetails) return;
+            const { row, controls, placeholder, trigger } = activeDetails;
+            if (placeholder.parentNode) {
+                placeholder.parentNode.insertBefore(controls, placeholder);
+                placeholder.remove();
+            } else {
+                controls.remove();
+            }
+            row.classList.remove("windows-1d-spectrum-details-open");
+            trigger.setAttribute("aria-expanded", "false");
+            host.classList.remove("windows-1d-spectrum-dialog-open");
+            host.setAttribute("aria-hidden", "true");
+            activeDetails = null;
+            if (restoreFocus && trigger.isConnected) trigger.focus();
+        }
+
+        function updateVisibility(row) {
+            const index = Number.parseInt(row.id.slice("spectrum-".length), 10);
+            const spectrum = all_spectra[index];
+            const button = row.querySelector(":scope > .windows-1d-spectrum-actions .windows-1d-visibility-toggle");
+            if (!button) return;
+            const visible = !spectrum || spectrum.visible !== false;
+            button.setAttribute("aria-pressed", String(visible));
+            button.title = `${visible ? "Hide" : "Show"} this spectrum and its reconstructed traces`;
+            const status = button.querySelector(".windows-1d-spectrum-status");
+            const statusText = visible ? "●" : "○";
+            if (status && status.textContent !== statusText) status.textContent = statusText;
+            row.classList.toggle("windows-1d-spectrum-hidden", !visible);
+        }
+
+        function toggleVisibility(row) {
+            const index = Number.parseInt(row.id.slice("spectrum-".length), 10);
+            const spectrum = all_spectra[index];
+            if (!spectrum) return;
+            if (activeDetails) closeDetails(false);
+            const minimizeButton = document.getElementById(`minimize-${index}`);
+            if (!minimizeButton) return;
+            minimizeButton.click();
+            for (const spectrumRow of list.querySelectorAll("li.windows-1d-spectrum-row")) {
+                updateVisibility(spectrumRow);
+            }
+        }
+
+        function decorateRows() {
+            for (const row of list.querySelectorAll("li[id^='spectrum-']")) {
+                const controls = row.querySelector(":scope > div:not(.windows-1d-spectrum-actions)");
+                if (!controls) continue;
+                const isChild = row.parentElement !== list;
+                row.classList.toggle("windows-1d-spectrum-child", isChild);
+                controls.classList.add("windows-1d-spectrum-controls");
+                row.classList.add("windows-1d-spectrum-row");
+                controlsByRow.set(row, controls);
+
+                let actions = row.querySelector(":scope > .windows-1d-spectrum-actions");
+                if (!actions) {
+                    actions = document.createElement("div");
+                    actions.className = "windows-1d-spectrum-actions";
+                    row.appendChild(actions);
+                }
+
+                // Show reconstructed spectra under the parent row instead of inside its hidden controls
+                const reconList = controls.querySelector(":scope > ol[id^='reconstructed_spectrum_ol-']");
+                if (reconList) {
+                    reconList.classList.add("windows-1d-reconstructed-list");
+                    row.appendChild(reconList);
+                }
+
+                let visibilityButton = actions.querySelector(".windows-1d-visibility-toggle");
+                if (!visibilityButton) {
+                    visibilityButton = document.createElement("button");
+                    visibilityButton.type = "button";
+                    visibilityButton.className = "windows-1d-visibility-toggle";
+                    const indexLabel = document.createElement("span");
+                    indexLabel.className = "windows-1d-spectrum-index";
+                    indexLabel.textContent = String(Number.parseInt(row.id.slice("spectrum-".length), 10) + 1);
+                    const nameLabel = document.createElement("span");
+                    nameLabel.className = "windows-1d-spectrum-name";
+                    const text = controls.textContent.replace(/\s+/g, " ").trim();
+                    const filename = text.match(/File name:\s*(.+?)(?=\s+Noise:|$)/i);
+                    nameLabel.textContent = filename ? filename[1] : `Spectrum ${indexLabel.textContent}`;
+                    const status = document.createElement("span");
+                    status.className = "windows-1d-spectrum-status";
+                    visibilityButton.append(indexLabel, nameLabel, status);
+                    actions.appendChild(visibilityButton);
+                }
+                updateVisibility(row);
+
+                if (!actions.querySelector(".windows-1d-details-button")) {
+                    const details = document.createElement("button");
+                    details.type = "button";
+                    details.className = "windows-1d-details-button";
+                    details.textContent = "Details";
+                    details.setAttribute("aria-haspopup", "dialog");
+                    details.setAttribute("aria-expanded", "false");
+                    details.setAttribute("aria-label", `Show controls for ${visibilityButton.querySelector(".windows-1d-spectrum-name").textContent}`);
+                    actions.appendChild(details);
+                }
+            }
+        }
+
+        list.addEventListener("click", event => {
+            const visibility = event.target.closest(".windows-1d-visibility-toggle");
+            if (visibility) {
+                const row = visibility.closest("li");
+                if (row) toggleVisibility(row);
+                return;
+            }
+            const details = event.target.closest(".windows-1d-details-button");
+            if (!details) return;
+            const row = details.closest("li");
+            const controls = row && controlsByRow.get(row);
+            if (!row || !controls) return;
+            closeDetails(false);
+            const index = Number.parseInt(row.id.slice("spectrum-".length), 10);
+            if (typeof window.set_current_spectrum === "function") window.set_current_spectrum(index);
+            const placeholder = document.createComment("1d-spectrum-controls");
+            controls.parentNode.insertBefore(placeholder, controls);
+            content.replaceChildren(controls);
+            title.textContent = row.querySelector(".windows-1d-spectrum-name").textContent;
+            activeDetails = { row, controls, placeholder, trigger: details };
+            row.classList.add("windows-1d-spectrum-details-open");
+            details.setAttribute("aria-expanded", "true");
+            host.classList.add("windows-1d-spectrum-dialog-open");
+            host.setAttribute("aria-hidden", "false");
+            close.focus();
+        });
+
+        document.addEventListener("keydown", event => {
+            if (event.key === "Escape" && activeDetails) closeDetails();
+        });
+        document.addEventListener("click", event => {
+            if (event.target === host) closeDetails();
+        });
+        const observer = new MutationObserver(decorateRows);
+        observer.observe(list, { childList: true, subtree: true });
+        decorateRows();
+        window.colmar1dCloseSpectrumDetails = () => closeDetails(false);
+    }
+
     function setPanelOpen(id, open, command) {
         const panel = document.getElementById(id);
         if (!panel) return;
@@ -127,9 +292,14 @@
             if (typeof window.remove_peak_table === "function") window.remove_peak_table();
             return;
         }
-        if (window.current_spectrum_index_of_peaks !== -1 && typeof window.show_peak_table === "function") {
+        let shown = false;
+        if (window.current_spectrum_index_of_peaks === -1 && typeof window.show_peaks_of_current_spectrum === "function") {
+            shown = window.show_peaks_of_current_spectrum();
+        } else if (window.current_spectrum_index_of_peaks !== -1 && typeof window.show_peak_table === "function") {
             window.show_peak_table();
-        } else if (peakArea) {
+            shown = true;
+        }
+        if (!shown && peakArea) {
             peakArea.classList.remove("windows-1d-panel-open");
             peakArea.classList.add("windows-1d-panel-hidden");
         }
@@ -156,6 +326,24 @@
         for (const command of ["load", "session", "fid", "spectrum"]) setExpanded(command, false);
     }
 
+    function openNativeFilePicker(panelId, inputId) {
+        const panel = document.getElementById(panelId);
+        const input = document.getElementById(inputId);
+        if (!panel || !input) return;
+
+        const wasHidden = panel.classList.contains("windows-1d-panel-hidden");
+        if (wasHidden) {
+            panel.classList.remove("windows-1d-panel-hidden");
+            panel.classList.add("windows-1d-panel-open");
+            panel.getBoundingClientRect();
+        }
+        input.click();
+        if (wasHidden) {
+            panel.classList.remove("windows-1d-panel-open");
+            panel.classList.add("windows-1d-panel-hidden");
+        }
+    }
+
     function switchUiMode(useWindowsUi, force = false) {
         if (useWindowsUi === windowsUiActive) return true;
         if (!force && !window.colmar1dIsIdle()) {
@@ -168,6 +356,9 @@
         }
 
         closeAllPanels();
+        if (typeof window.colmar1dCloseSpectrumDetails === "function") {
+            window.colmar1dCloseSpectrumDetails();
+        }
         windowsUiActive = useWindowsUi;
         document.documentElement.classList.toggle("windows-ui-1d", useWindowsUi);
         document.documentElement.classList.toggle("legacy-ui-mode", !useWindowsUi);
@@ -234,8 +425,7 @@
                 if (typeof window.save_to_file === "function") window.save_to_file();
                 break;
             case "load":
-                setPanelOpen("load_and_save", true, "load");
-                document.getElementById("load_file")?.click();
+                openNativeFilePicker("load_and_save", "load_file");
                 break;
             case "session":
                 setPanelOpen("load_and_save", true, "session");
@@ -244,8 +434,7 @@
                 setPanelOpen("fid_file_area", true, "fid");
                 break;
             case "spectrum":
-                setPanelOpen("file_area", true, "spectrum");
-                document.getElementById("userfile")?.click();
+                openNativeFilePicker("file_area", "userfile");
                 break;
             case "plot-controls":
                 const plot = document.getElementById("plot");
@@ -261,6 +450,10 @@
     }
 
     initializePanels();
+    document.addEventListener("colmar:1d-fid-edit-started", () => setPanelOpen("fid_file_area", true, "fid"));
+    if (typeof window.initializeWindows1dSpectrumView === "function") {
+        window.initializeWindows1dSpectrumView();
+    }
     document.querySelectorAll("[data-one-d-command]").forEach(button => {
         button.addEventListener("click", () => runCommand(button.dataset.oneDCommand));
     });

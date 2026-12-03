@@ -1081,8 +1081,65 @@ function minimize_file_area(self) {
 }
 
 
+function set_spectrum_visibility(index, visible) {
+    if (!all_spectra[index] || !main_plot) return;
+    const affected_indices = [index];
+    for (let child_index = 0; child_index < all_spectra.length; child_index++) {
+        if (all_spectra[child_index] && all_spectra[child_index].spectrum_origin === index) {
+            affected_indices.push(child_index);
+        }
+    }
+    for (const spectrum_index of affected_indices) {
+        all_spectra[spectrum_index].visible = visible;
+        main_plot.update_visibility(spectrum_index, visible);
+        const row = document.getElementById("spectrum-" + spectrum_index);
+        const button = document.getElementById("minimize-" + spectrum_index);
+        const controls = row && row.querySelector(":scope > div");
+        if (button && controls) {
+            button.innerText = visible ? "-" : "+";
+            controls.style.height = visible ? "auto" : "1.75rem";
+            controls.style.overflow = visible ? "" : "clip";
+        }
+    }
+    if (!visible && affected_indices.includes(current_spectrum_index_of_peaks)) {
+        current_spectrum_index_of_peaks = -1;
+        main_plot.remove_peaks();
+        remove_peak_table();
+    }
+    for (const spectrum_index of affected_indices) notify_1d_spectrum_changed(spectrum_index);
+}
+
+function notify_1d_spectrum_changed(index) {
+    document.dispatchEvent(new CustomEvent("colmar:1d-spectrum-changed", { detail: { index } }));
+}
+
+function get_1d_spectrum_settings(index) {
+    const spectrum = all_spectra[index];
+    if (!spectrum) return null;
+    if (!spectrum.ui_settings || typeof spectrum.ui_settings !== "object") {
+        spectrum.ui_settings = {};
+    }
+    const defaults = { pickerScale: 10, fitCutoff: 0.1, fitMaxround: 50, fitProfile: 0, lineWidth: 2 };
+    for (const [key, value] of Object.entries(defaults)) {
+        if (spectrum.ui_settings[key] === undefined) spectrum.ui_settings[key] = value;
+    }
+    return spectrum.ui_settings;
+}
+
+function set_1d_spectrum_setting(index, name, value) {
+    const settings = get_1d_spectrum_settings(index);
+    if (!settings || !Object.prototype.hasOwnProperty.call(settings, name)) return;
+    settings[name] = value;
+    const controlPrefixes = { pickerScale: "scale1-", fitCutoff: "peak_combine_cutoff-", fitMaxround: "maxround-", fitProfile: "run_voigt_fitter_select-", lineWidth: "line_width-" };
+    const control = document.getElementById(controlPrefixes[name] + index);
+    if (control && control.value !== String(value)) control.value = String(value);
+    notify_1d_spectrum_changed(index);
+}
+
 function minimize_spectrum(button, index) {
-    let spectrum_div = document.getElementById("spectrum-".concat(index)).querySelector("div");
+    let spectrum_row = document.getElementById("spectrum-".concat(index));
+    if (!spectrum_row) return;
+    let spectrum_div = spectrum_row.querySelector(":scope > div:not(.windows-1d-spectrum-actions)");
     let minimize_button = button;
     if (minimize_button.innerText === "-") {
         /**
@@ -1099,49 +1156,17 @@ function minimize_spectrum(button, index) {
         }
 
         minimize_button.innerText = "+";
-        spectrum_div.style.height = "1.75rem";
-        spectrum_div.style.overflow = "clip";
-
-        all_spectra[index].visible = false;
-        main_plot.update_visibility(index, false);
-
-        /**
-         * If peaks are shown, remove them as well
-         */
-        if (current_spectrum_index_of_peaks === index) {
-            current_spectrum_index_of_peaks = -1;
-            main_plot.remove_peaks();
+        if (spectrum_div) {
+            spectrum_div.style.height = "1.75rem";
+            spectrum_div.style.overflow = "clip";
         }
 
-        /**
-         * Loop all spectra, find children of this spectrum, hide them too
-         */
-        for (let i = 0; i < all_spectra.length; i++) {
-            if (all_spectra[i].spectrum_origin === index) {
-                all_spectra[i].visible = false;
-                main_plot.update_visibility(i, false);
-                if (current_spectrum_index_of_peaks === i) {
-                    current_spectrum_index_of_peaks = -1;
-                    main_plot.remove_peaks();
-                }
-            }
-        }
+        set_spectrum_visibility(index, false);
     }
     else {
         minimize_button.innerText = "-";
-        spectrum_div.style.height = "auto";
-        all_spectra[index].visible = true;
-        main_plot.update_visibility(index, true);
-
-        /**
-         * Loop all spectra, find children of this spectrum, show them too
-         */
-        for (let i = 0; i < all_spectra.length; i++) {
-            if (all_spectra[i].spectrum_origin === index) {
-                all_spectra[i].visible = true;
-                main_plot.update_visibility(i, true);
-            }
-        }
+        if (spectrum_div) spectrum_div.style.height = "auto";
+        set_spectrum_visibility(index, true);
     }
 }
 
@@ -1152,6 +1177,7 @@ function minimize_spectrum(button, index) {
  */
 function add_to_list(index) {
     let new_spectrum = all_spectra[index];
+    const spectrum_settings = get_1d_spectrum_settings(index);
     let new_spectrum_div_list = document.createElement("li");
     let new_spectrum_div = document.createElement("div");
 
@@ -1310,7 +1336,7 @@ function add_to_list(index) {
     line_width_input.setAttribute("type", "number");
     line_width_input.setAttribute("id", "line_width-".concat(index));
     line_width_input.setAttribute("min", "1");
-    line_width_input.setAttribute("value", "2");
+    line_width_input.setAttribute("value", String(spectrum_settings.lineWidth));
     line_width_input.style.width = '48px';
     line_width_input.addEventListener("change", (e) => { update_line_width(e, index); });
     line_width_input.classList.add("header-control");
@@ -1381,7 +1407,8 @@ function add_to_list(index) {
         scale1_input.setAttribute("min", "4.0");
         scale1_input.setAttribute("id", "scale1-".concat(index));
         scale1_input.setAttribute("size", "4");
-        scale1_input.setAttribute("value", "10.0");
+        scale1_input.setAttribute("value", String(spectrum_settings.pickerScale));
+        scale1_input.addEventListener("input", () => set_1d_spectrum_setting(index, "pickerScale", parseFloat(scale1_input.value)));
         new_spectrum_div.appendChild(scale1_label);
         new_spectrum_div.appendChild(scale1_input);
 
@@ -1416,7 +1443,8 @@ function add_to_list(index) {
         peak_combine_cutoff_input.setAttribute("min", "0.00");
         peak_combine_cutoff_input.setAttribute("id", "peak_combine_cutoff-".concat(index));
         peak_combine_cutoff_input.setAttribute("size", "1");
-        peak_combine_cutoff_input.setAttribute("value", "0.1");
+        peak_combine_cutoff_input.setAttribute("value", String(spectrum_settings.fitCutoff));
+        peak_combine_cutoff_input.addEventListener("input", () => set_1d_spectrum_setting(index, "fitCutoff", parseFloat(peak_combine_cutoff_input.value)));
         new_spectrum_div.appendChild(peak_combine_cutoff_label);
         new_spectrum_div.appendChild(peak_combine_cutoff_input);
 
@@ -1432,7 +1460,8 @@ function add_to_list(index) {
         maxround_input.setAttribute("min", "1");
         maxround_input.setAttribute("id", "maxround-".concat(index));
         maxround_input.setAttribute("size", "1");
-        maxround_input.setAttribute("value", "50"); //Default value is 50
+        maxround_input.setAttribute("value", String(spectrum_settings.fitMaxround));
+        maxround_input.addEventListener("input", () => set_1d_spectrum_setting(index, "fitMaxround", parseInt(maxround_input.value, 10)));
         new_spectrum_div.appendChild(maxround_label);
         new_spectrum_div.appendChild(maxround_input);
 
@@ -1457,6 +1486,8 @@ function add_to_list(index) {
         gaussian_option.setAttribute("value", "1");
         gaussian_option.innerText = "Gaussian";
         run_voigt_fitter_select.appendChild(gaussian_option);
+        run_voigt_fitter_select.value = String(spectrum_settings.fitProfile);
+        run_voigt_fitter_select.addEventListener("change", () => set_1d_spectrum_setting(index, "fitProfile", parseInt(run_voigt_fitter_select.value, 10)));
 
 
         new_spectrum_div.appendChild(run_voigt_fitter_select_label);
@@ -1469,8 +1500,7 @@ function add_to_list(index) {
              * Get the value of run_voigt_fitter_options: 0, 1, or 2
              */
             let index = parseInt(this.id.split("-")[1]);
-            let run_voigt_fitter_select = document.getElementById("run_voigt_fitter_select-".concat(index));
-            let option = parseInt(run_voigt_fitter_select.value);
+            let option = get_1d_spectrum_settings(index).fitProfile;
             run_Voigt_fitter(index, option);
         };
         if (all_spectra[index].picked_peaks_object === null || all_spectra[index].picked_peaks_object.column_headers.length === 0) {
@@ -1673,6 +1703,7 @@ function add_to_list(index) {
     if (new_spectrum.spectrum_origin === -1 || new_spectrum.spectrum_origin === -2 || new_spectrum.spectrum_origin >= 10000) {
         total_number_of_experimental_spectra += 1;
     }
+    notify_1d_spectrum_changed(index);
 }
 
 
@@ -1770,6 +1801,10 @@ function download_spectrum(index, flag) {
  * @param {*} spectrum_index: the index of the spectrum in the all_spectra array
  */
 function reprocess_spectrum(button, spectrum_index) {
+    begin_1d_fid_edit(spectrum_index);
+}
+
+function begin_1d_fid_edit(spectrum_index) {
 
     function set_fid_parameters(fid_process_parameters) {
         /**
@@ -1800,11 +1835,12 @@ function reprocess_spectrum(button, spectrum_index) {
     /**
      * Get button text
      */
-    let button_text = button.innerText;
+    const button = document.getElementById("reprocess-" + spectrum_index);
     /**
      * If the button text is "Edit FID processing", we need to prepare for reprocess the spectrum
      */
-    if (button_text === "Edit FID processing") {
+    if (current_reprocess_spectrum_index !== spectrum_index) {
+        if (current_reprocess_spectrum_index !== -1) exit_reprocessing_ui(current_reprocess_spectrum_index);
         /**
          * hide input fid files
          */
@@ -1817,8 +1853,10 @@ function reprocess_spectrum(button, spectrum_index) {
         /**
          * Change button text to "Quit editing"
          */
-        button.innerText = "Quit editing";
-        button.title = "Leave FID parameter editing mode and restore the default FID processing section. The spectrum is left unchanged.";
+        if (button) {
+            button.innerText = "Quit editing";
+            button.title = "Leave FID parameter editing mode and restore the default FID processing section. The spectrum is left unchanged.";
+        }
         /**
          * Hide div "file_area" and "input_files" (of fid_file_area). 
          * Change the button "button_fid_process" text to "Reprocess"
@@ -1836,6 +1874,7 @@ function reprocess_spectrum(button, spectrum_index) {
 
         current_reprocess_spectrum_index = spectrum_index;
         set_current_spectrum(spectrum_index);
+        notify_1d_spectrum_changed(spectrum_index);
     }
     else {
         exit_reprocessing_ui(spectrum_index);
@@ -1913,8 +1952,12 @@ function draw_spectrum(result_spectra, b_from_fid, b_reprocess, b_ann_phase_corr
          * Also, update the fid_process_parameters
          */
         spectrum_index = result_spectra[0].spectrum_index;
+        const previous_spectrum = all_spectra[spectrum_index];
         result_spectra[0].fid_process_parameters = fid_process_parameters;
-        result_spectra[0].spectrum_color = rgbToHex(color_list[(spectrum_index) % color_list.length]);
+        result_spectra[0].spectrum_color = previous_spectrum.spectrum_color;
+        result_spectra[0].visible = previous_spectrum.visible;
+        result_spectra[0].ui_settings = previous_spectrum.ui_settings;
+        result_spectra[0].reconstructed_indices = previous_spectrum.reconstructed_indices;
         all_spectra[spectrum_index] = result_spectra[0];
         if (b_ann_phase_correction === true) {
             /**
@@ -2024,6 +2067,11 @@ function draw_spectrum(result_spectra, b_from_fid, b_reprocess, b_ann_phase_corr
 
     if (b_reprocess === false) {
         add_to_list(spectrum_index, b_from_fid, b_reprocess);
+    }
+    else {
+        main_plot.update_visibility(spectrum_index, all_spectra[spectrum_index].visible);
+        main_plot.update_spectrum_line_width(spectrum_index, get_1d_spectrum_settings(spectrum_index).lineWidth);
+        notify_1d_spectrum_changed(spectrum_index);
     }
 
 }
@@ -2137,16 +2185,16 @@ async function download_plot(flag) {
 /**
  * Load a peak list to a spectrum
  */
-function load_peak_list(spectrum_index) {
+function load_peak_list(spectrum_index, selected_file) {
     /**
      * Get the file input element with ID "run_load_peak_list-"+spectrum_index
      */
     let file_input = document.getElementById("run_load_peak_list-" + spectrum_index);
-    if (file_input.files.length === 0) {
+    if (!selected_file && (!file_input || file_input.files.length === 0)) {
         return;
     }
 
-    let file = file_input.files[0];
+    let file = selected_file || file_input.files[0];
     let reader = new FileReader();
     const releaseRead = typeof window.colmar1dBeginFileRead === "function" ? window.colmar1dBeginFileRead() : () => {};
     reader.addEventListener("loadend", releaseRead, { once: true });
@@ -2180,8 +2228,8 @@ function load_peak_list(spectrum_index) {
 
             disable_enable_peak_buttons(spectrum_index, 1);
 
-            document.getElementById("show_peaks-".concat(spectrum_index)).checked = false;
-            document.getElementById("show_peaks-".concat(spectrum_index)).click();
+            show_hide_peaks(spectrum_index, 'picked', true);
+            notify_1d_spectrum_changed(spectrum_index);
         }
         else {
             console.log("Unsupported peak file format");
@@ -2194,6 +2242,8 @@ function load_peak_list(spectrum_index) {
  * Disable or enable buttons of download_peaks-, run_deep_picker-, run_voigt_fitter-, show_peaks-
  */
 function disable_enable_peak_buttons(spectrum_index, flag) {
+    const settings = get_1d_spectrum_settings(spectrum_index);
+    if (settings) settings.peakButtonsState = flag;
     if (flag === 0 || flag === 2) {
         /**
          * Disable the buttons to run deep picker and voigt fitter
@@ -2217,6 +2267,7 @@ function disable_enable_peak_buttons(spectrum_index, flag) {
         document.getElementById("run_voigt_fitter-".concat(spectrum_index)).disabled = false;
         document.getElementById("show_peaks-".concat(spectrum_index)).disabled = false;
     }
+    notify_1d_spectrum_changed(spectrum_index);
 }
 
 
@@ -2255,7 +2306,7 @@ function run_DEEP_Picker(spectrum_index, flag) {
      * and scale2 as 0.6 * scale
      */
     let noise_level = all_spectra[spectrum_index].noise_level;
-    let scale = parseFloat(document.getElementById("scale1-".concat(spectrum_index)).value);
+    let scale = get_1d_spectrum_settings(spectrum_index).pickerScale;
     let scale2 = 0.6 * scale;
 
 
@@ -2292,12 +2343,12 @@ function run_Voigt_fitter(spectrum_index, flag) {
     /**
      * Get maxround input field with ID "maxround-"+spectrum_index
      */
-    let maxround = parseInt(document.getElementById("maxround-" + spectrum_index).value);
+    let maxround = get_1d_spectrum_settings(spectrum_index).fitMaxround;
 
     /**
      * Get peak combine cutoff
      */
-    let peak_combine_cutoff = parseFloat(document.getElementById("peak_combine_cutoff-" + spectrum_index).value);
+    let peak_combine_cutoff = get_1d_spectrum_settings(spectrum_index).fitCutoff;
 
 
     /**
@@ -2367,6 +2418,8 @@ function disable_enable_fitted_peak_buttons(spectrum_index, flag) {
      * (new_spectrum.spectrum_origin >= 0 && new_spectrum.spectrum_origin < 10000) means reconstructed spectrum
      */
     let b_reconstructed = (all_spectra[spectrum_index].spectrum_origin >= 0 && all_spectra[spectrum_index].spectrum_origin < 10000);
+    const settings = get_1d_spectrum_settings(spectrum_index);
+    if (settings && b_reconstructed) settings.fittedPeaksEnabled = flag === 1;
 
     if (flag == 0 && b_reconstructed) {
         document.getElementById("download_fitted_peaks-".concat(spectrum_index)).disabled = true;
@@ -2387,6 +2440,7 @@ function disable_enable_fitted_peak_buttons(spectrum_index, flag) {
             document.getElementById("run_voigt_fitter-".concat(spectrum_index)).disabled = false;
         }
     }
+    notify_1d_spectrum_changed(spectrum_index);
 }
 
 /**
@@ -2439,6 +2493,11 @@ function show_hide_peaks(index, flag, b_show) {
         main_plot.remove_peaks();
         remove_peak_table();
     }
+    const pickedControl = document.getElementById("show_peaks-" + index);
+    const fittedControl = document.getElementById("show_fitted_peaks-" + index);
+    if (pickedControl) pickedControl.checked = b_show && flag === 'picked';
+    if (fittedControl) fittedControl.checked = b_show && flag === 'fitted';
+    notify_1d_spectrum_changed(index);
 }
 
 // [Shared Module] update_reconstructed_peaks & update_reconstructed_peaks_debounced loaded from js/shared/voigt_reconstruction.js
@@ -2500,10 +2559,14 @@ function update_line_color(e, index) {
     let color = e.target.value;  //hex format
     all_spectra[index].spectrum_color = (color);
     main_plot.update_spectrum_color(index, color);
+    const control = document.getElementById("contour_color-" + index);
+    if (control && control.value !== color) control.value = color;
+    notify_1d_spectrum_changed(index);
 }
 
 function update_line_width(e, index) {
     let width = parseFloat(e.target.value);
+    set_1d_spectrum_setting(index, "lineWidth", width);
     main_plot.update_spectrum_line_width(index, width);
 }
 
@@ -2760,6 +2823,9 @@ async function loadBinaryAndJsonWithLength(arrayBuffer) {
             main_plot.add_data(data, all_spectra[m].spectrum_index, all_spectra[m].spectrum_color);
         }
         add_to_list(m, false, false);
+        // Spectra are always added to the plot as visible, so keep the saved state consistent with it
+        all_spectra[m].visible = true;
+        notify_1d_spectrum_changed(m);
     }
 
 
@@ -2779,6 +2845,26 @@ function zoom_to_peak(index) {
 
 }
 
+
+/**
+ * Show fitted peaks of the current spectrum (a reconstructed spectrum), or its picked peaks otherwise.
+ * Used when the peak table is toggled on. Returns true if peaks are shown.
+ */
+function show_peaks_of_current_spectrum() {
+    const index = main_plot.current_spectrum_index;
+    if (index < 0 || index >= all_spectra.length) return false;
+    const has_peaks = (peaks) => peaks && peaks.column_headers && peaks.column_headers.length > 0;
+    const fitted_checkbox = document.getElementById("show_fitted_peaks-" + index);
+    if (fitted_checkbox && !fitted_checkbox.disabled && has_peaks(all_spectra[index].fitted_peaks_object)) {
+        show_hide_peaks(index, 'fitted', true);
+        return true;
+    }
+    if (has_peaks(all_spectra[index].picked_peaks_object)) {
+        show_hide_peaks(index, 'picked', true);
+        return true;
+    }
+    return false;
+}
 
 function remove_peak_table() {
     let peak_area = document.getElementById('peak_area');
@@ -2873,15 +2959,9 @@ function show_peak_table() {
     table.addEventListener('click', table_click_handler);
 
     /**
-     * Show the peak_area. If its height is too larger > 600px, set it to 600px
+     * Show the peak_area. Its size is controlled by CSS and the user's resizing.
      */
     peak_area.style.display = "block";
-    if (peak_area.clientHeight > 600) {
-        peak_area.style.height = "600px";
-    }
-    else {
-        peak_area.style.height = "auto";
-    }
 }
 
 function table_click_handler(event) {
@@ -3373,7 +3453,6 @@ function minimize_reconstructed_spectrum(button, index) {
  */
 function exit_reprocessing_ui(index) {
     let button = document.getElementById("reprocess-".concat(index));
-    if (!button) return;
 
     /**
      * Undo hide of input fid files
@@ -3382,8 +3461,10 @@ function exit_reprocessing_ui(index) {
     /**
      * Change button text back to "Edit FID processing"
      */
-    button.innerText = "Edit FID processing";
-    button.title = "Load this spectrum's FID data and its previous processing parameters back into the FID processing section above, so you can adjust them. This does NOT reprocess anything yet; click the \"Reprocess\" button in that section to run the processing again.";
+    if (button) {
+        button.innerText = "Edit FID processing";
+        button.title = "Load this spectrum's FID data and its previous processing parameters back into the FID processing section above, so you can adjust them. This does NOT reprocess anything yet; click the \"Reprocess\" button in that section to run the processing again.";
+    }
     /**
      * Un-highlight the user option div
      */
@@ -3396,6 +3477,7 @@ function exit_reprocessing_ui(index) {
     document.getElementById("input_files").style.display = "flex";
     document.getElementById("button_fid_process").value = "Upload experimental files and process";
     current_reprocess_spectrum_index = -1;
+    notify_1d_spectrum_changed(index);
 
     /**
      * Also reset the background color of the spectrum div
