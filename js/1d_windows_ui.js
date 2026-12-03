@@ -278,17 +278,25 @@
         else commandButtons.get("plot-controls")?.focus();
     }
 
-    function setPeakTableEnabled(enabled) {
+    function syncPeakTableState(enabled) {
         peakTableEnabled = enabled;
         window.colmar1dPeakTableEnabled = enabled;
         const button = commandButtons.get("peaks");
         if (button) button.setAttribute("aria-pressed", String(enabled));
+    }
+    window.colmar1dSyncPeakTableState = syncPeakTableState;
+
+    function setPeakTableEnabled(enabled) {
+        syncPeakTableState(enabled);
         const peakArea = document.getElementById("peak_area");
         if (peakArea) {
             peakArea.classList.toggle("windows-1d-panel-open", enabled);
             peakArea.classList.toggle("windows-1d-panel-hidden", !enabled);
         }
         if (!enabled) {
+            // Hiding the peak table also hides the peaks on the plot
+            const shown = window.current_spectrum_index_of_peaks;
+            if (shown >= 0 && typeof window.show_hide_peaks === "function") window.show_hide_peaks(shown, window.current_flag_of_peaks, false);
             if (typeof window.remove_peak_table === "function") window.remove_peak_table();
             return;
         }
@@ -300,6 +308,7 @@
             shown = true;
         }
         if (!shown && peakArea) {
+            syncPeakTableState(false);
             peakArea.classList.remove("windows-1d-panel-open");
             peakArea.classList.add("windows-1d-panel-hidden");
         }
@@ -450,7 +459,15 @@
     }
 
     initializePanels();
-    document.addEventListener("colmar:1d-fid-edit-started", () => setPanelOpen("fid_file_area", true, "fid"));
+    // Processing disables the process button; close the FID dialog at that point in the Windows UI
+    const fidProcessButton = document.getElementById("button_fid_process");
+    if (fidProcessButton) {
+        new MutationObserver(() => {
+            if (fidProcessButton.disabled && document.documentElement.classList.contains("windows-ui-1d")) {
+                setPanelOpen("fid_file_area", false, "fid");
+            }
+        }).observe(fidProcessButton, { attributes: true, attributeFilter: ["disabled"] });
+    }    document.addEventListener("colmar:1d-fid-edit-started", () => setPanelOpen("fid_file_area", true, "fid"));
     if (typeof window.initializeWindows1dSpectrumView === "function") {
         window.initializeWindows1dSpectrumView();
     }

@@ -784,6 +784,16 @@ webassembly_1d_worker_2.onmessage = function (e) {
     }
 }
 
+/**
+ * Default plot size. The Windows UI sizes the plot with CSS, so the user's resizing is not overridden.
+ */
+function set_initial_plot_size() {
+    if (document.documentElement.classList.contains("windows-ui-1d")) return;
+    const plot_div = document.getElementById("plot_1d");
+    plot_div.style.width = "1200px";
+    plot_div.style.height = "800px";
+}
+
 var plot_div_resize_observer = new ResizeObserver(entries => {
     for (let entry of entries) {
         const cr = entry.contentRect;
@@ -1975,8 +1985,7 @@ function draw_spectrum(result_spectra, b_from_fid, b_reprocess, b_ann_phase_corr
         b_plot_initialized = true;
         main_plot = new myplot_1d(); //the plot object
         document.getElementById("plot_1d").style.display = "block"; //show the plot
-        document.getElementById("plot_1d").style.width = "1200px";
-        document.getElementById("plot_1d").style.height = "800px";
+        set_initial_plot_size();
         const cr = document.getElementById("plot_1d").getBoundingClientRect();
         /**
          * Initialize the plot 
@@ -2477,6 +2486,8 @@ function show_hide_peaks(index, flag, b_show) {
         current_spectrum_index_of_peaks = index;
         set_current_spectrum(index);
         current_flag_of_peaks = flag;
+        // Showing peaks also shows the peak table (Windows UI)
+        if (typeof window.colmar1dSyncPeakTableState === "function") window.colmar1dSyncPeakTableState(true);
         show_peak_table();
         main_plot.remove_peaks();
 
@@ -2738,8 +2749,7 @@ async function loadBinaryAndJsonWithLength(arrayBuffer) {
             b_plot_initialized = true;
             main_plot = new myplot_1d(); //the plot object
             document.getElementById("plot_1d").style.display = "block"; //show the plot
-            document.getElementById("plot_1d").style.width = "1200px";
-            document.getElementById("plot_1d").style.height = "800px";
+            set_initial_plot_size();
             const cr = document.getElementById("plot_1d").getBoundingClientRect();
             /**
              * Initialize the plot 
@@ -2867,6 +2877,7 @@ function show_peaks_of_current_spectrum() {
 }
 
 function remove_peak_table() {
+    if (typeof window.colmar1dSyncPeakTableState === "function") window.colmar1dSyncPeakTableState(false);
     let peak_area = document.getElementById('peak_area');
     if (document.documentElement.classList.contains("windows-ui-1d")) {
         peak_area.classList.remove("windows-1d-panel-open");
@@ -3120,13 +3131,16 @@ function set_current_spectrum(spectrum_index) {
      * we need to reset current_spectrum_index_of_peaks to -1 (no peaks showing)
      */
     if (current_spectrum_index_of_peaks !== spectrum_index) {
+        const table_was_enabled = window.colmar1dPeakTableEnabled === true && document.documentElement.classList.contains("windows-ui-1d");
         current_spectrum_index_of_peaks = -1;
         current_flag_of_peaks = 'picked'; //reset to picked peaks
         remove_peak_table();
         main_plot.remove_peaks();
+        // In the Windows UI, keep the peak table following the current spectrum
+        if (table_was_enabled && spectrum_index >= 0) show_peaks_of_current_spectrum();
     }
 
-
+    notify_1d_spectrum_changed(spectrum_index);
 }
 
 

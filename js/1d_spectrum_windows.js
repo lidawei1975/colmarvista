@@ -32,8 +32,18 @@
 
         let activeIndex = null;
         let trigger = null;
+        const processing = document.getElementById("spectrum_processing_controls");
+        const processingHome = processing && processing.parentNode;
+        const processingAnchor = processing && processing.nextSibling;
+
+        function restoreProcessingControls() {
+            if (processing && processingHome && processing.parentNode !== processingHome) {
+                processingHome.insertBefore(processing, processingAnchor && processingAnchor.parentNode === processingHome ? processingAnchor : null);
+            }
+        }
 
         function closeDetails(restoreFocus = true) {
+            restoreProcessingControls();
             dialog.classList.remove("windows-1d-spectrum-dialog-open");
             dialog.setAttribute("aria-hidden", "true");
             if (trigger) trigger.setAttribute("aria-expanded", "false");
@@ -93,7 +103,9 @@
             const hasFitted = Boolean(spectrum.fitted_peaks_object && spectrum.fitted_peaks_object.column_headers && spectrum.fitted_peaks_object.column_headers.length);
             const busy = settings.peakButtonsState === 0 || settings.peakButtonsState === 2;
             const focused = document.activeElement;
-            if (focused && content.contains(focused)) return;
+            // Keep text-like inputs intact while typing; checkboxes and buttons must refresh to show the current state
+            if (focused && content.contains(focused) && focused.matches("input:not([type='checkbox']), select")) return;
+            restoreProcessingControls();
             content.replaceChildren();
             title.textContent = spectrum.filename || `Spectrum ${index + 1}`;
 
@@ -160,12 +172,15 @@
 
             const peaks = document.createElement("div");
             addButton(peaks, "Download picked peaks", () => download_peaks(index, "picked"), !hasPicked);
-            addPeakToggle(peaks, index, "Show picked peaks", "picked", !hasPicked || busy);
+            addPeakToggle(peaks, index, "Show picked peaks", "picked", !hasPicked || settings.peakButtonsState === 0);
             if (reconstructed) {
                 addButton(peaks, "Download fitted peaks", () => download_peaks(index, "fitted"), !hasFitted);
                 addPeakToggle(peaks, index, "Show fitted peaks", "fitted", !hasFitted || settings.fittedPeaksEnabled === false);
             }
             content.appendChild(peaks);
+
+            // Phase and baseline controls act on the current spectrum, which is the one whose details are open
+            if (experimental && processing) content.appendChild(processing);
         }
 
         function renderList() {
@@ -186,6 +201,7 @@
             order.forEach(index => {
                 const spectrum = all_spectra[index];
                 const row = document.createElement("li");
+                row.classList.toggle("windows-1d-spectrum-current", typeof main_plot !== "undefined" && main_plot && main_plot.current_spectrum_index === index);
                 if (isRecon(spectrum)) row.classList.add("windows-1d-spectrum-child");
                 const actions = document.createElement("div");
                 actions.className = "windows-1d-spectrum-actions";
@@ -205,7 +221,21 @@
                 status.textContent = spectrum.visible === false ? "○" : "●";
                 visibility.append(number, name, status);
                 row.classList.toggle("windows-1d-spectrum-hidden", spectrum.visible === false);
-                visibility.addEventListener("click", () => set_spectrum_visibility(index, spectrum.visible === false));
+                visibility.addEventListener("click", () => {
+                    const show = spectrum.visible === false;
+                    set_spectrum_visibility(index, show);
+                    if (show) {
+                        set_current_spectrum(index);
+                        return;
+                    }
+                    // Hiding the current spectrum (or its parent) moves the current to the first visible one, if any
+                    const current = main_plot.current_spectrum_index;
+                    const currentSpectrum = all_spectra[current];
+                    if (current === index || (currentSpectrum && currentSpectrum.spectrum_origin === index)) {
+                        const next = all_spectra.findIndex(s => s && s.spectrum_origin !== -3 && s.visible !== false);
+                        if (next !== -1) set_current_spectrum(next);
+                    }
+                });
                 const details = document.createElement("button");
                 details.type = "button";
                 details.className = "windows-1d-details-button";
