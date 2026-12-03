@@ -2264,6 +2264,10 @@ function disable_enable_peak_buttons(spectrum_index, flag) {
         if (flag === 0) {
             document.getElementById("show_peaks-".concat(spectrum_index)).disabled = true;
             document.getElementById("show_peaks-".concat(spectrum_index)).checked = false;
+            // Keep the single shown peak set consistent with the checkbox state
+            if (current_spectrum_index_of_peaks === spectrum_index && current_flag_of_peaks === 'picked') {
+                show_hide_peaks(spectrum_index, 'picked', false);
+            }
         }
     }
     else if (flag === 1) {
@@ -2434,6 +2438,9 @@ function disable_enable_fitted_peak_buttons(spectrum_index, flag) {
         document.getElementById("download_fitted_peaks-".concat(spectrum_index)).disabled = true;
         document.getElementById("show_fitted_peaks-".concat(spectrum_index)).disabled = true;
         document.getElementById("show_fitted_peaks-".concat(spectrum_index)).checked = false;
+        if (current_spectrum_index_of_peaks === spectrum_index && current_flag_of_peaks === 'fitted') {
+            show_hide_peaks(spectrum_index, 'fitted', false);
+        }
     }
     else if (flag == 1) {
         if (b_reconstructed === true) {
@@ -3131,13 +3138,11 @@ function set_current_spectrum(spectrum_index) {
      * we need to reset current_spectrum_index_of_peaks to -1 (no peaks showing)
      */
     if (current_spectrum_index_of_peaks !== spectrum_index) {
-        const table_was_enabled = window.colmar1dPeakTableEnabled === true && document.documentElement.classList.contains("windows-ui-1d");
         current_spectrum_index_of_peaks = -1;
         current_flag_of_peaks = 'picked'; //reset to picked peaks
+        document.querySelectorAll("[id^='show_peaks-'], [id^='show_fitted_peaks-']").forEach(box => { box.checked = false; });
         remove_peak_table();
         main_plot.remove_peaks();
-        // In the Windows UI, keep the peak table following the current spectrum
-        if (table_was_enabled && spectrum_index >= 0) show_peaks_of_current_spectrum();
     }
 
     notify_1d_spectrum_changed(spectrum_index);

@@ -104,7 +104,7 @@
             const busy = settings.peakButtonsState === 0 || settings.peakButtonsState === 2;
             const focused = document.activeElement;
             // Keep text-like inputs intact while typing; checkboxes and buttons must refresh to show the current state
-            if (focused && content.contains(focused) && focused.matches("input:not([type='checkbox']), select")) return;
+            if (focused && content.contains(focused) && focused.matches("input[type='number'], input[type='text'], select")) return;
             restoreProcessingControls();
             content.replaceChildren();
             title.textContent = spectrum.filename || `Spectrum ${index + 1}`;
