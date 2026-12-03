@@ -183,24 +183,105 @@
             if (experimental && processing) content.appendChild(processing);
         }
 
+        // Display and plot stacking order follow main_plot.spectral_order (later entries are drawn on top)
+        function getOrderedIndices() {
+            const seq = [];
+            const plotOrder = main_plot && Array.isArray(main_plot.spectral_order) ? main_plot.spectral_order : [];
+            plotOrder.forEach(i => { if (all_spectra[i] && !seq.includes(i)) seq.push(i); });
+            all_spectra.forEach((s, i) => { if (s && !seq.includes(i)) seq.push(i); });
+            return seq;
+        }
+
+        function applySpectrumOrder(newOrder) {
+            const kept = main_plot.spectral_order.filter(i => !newOrder.includes(i));
+            main_plot.spectral_order = newOrder.concat(kept);
+            main_plot.redraw_order();
+            // Keep the legacy list in the same order so the classic UI stays consistent
+            newOrder.forEach(i => {
+                const legacyRow = document.getElementById("spectrum-" + i);
+                if (legacyRow && legacyRow.parentNode === legacyList) legacyList.appendChild(legacyRow);
+            });
+            renderList();
+        }
+
+        let draggedSpectrum = null;
+        function clearDropMarks() {
+            list.querySelectorAll(".windows-1d-drop-before, .windows-1d-drop-after").forEach(li => li.classList.remove("windows-1d-drop-before", "windows-1d-drop-after"));
+        }
+        // Parents move together with their reconstructed children; children only reorder within the same parent
+        function moveSpectrum(dragged, target, after) {
+            const isRecon = i => all_spectra[i].spectrum_origin >= 0 && all_spectra[i].spectrum_origin < 10000;
+            const seq = getOrderedIndices().filter(i => all_spectra[i].spectrum_origin !== -3);
+            const groupOf = i => seq.filter(j => j === i || (isRecon(j) && all_spectra[j].spectrum_origin === i));
+            let moving;
+            let anchorMembers;
+            if (!isRecon(dragged) && isRecon(target)) target = all_spectra[target].spectrum_origin;
+            if (isRecon(dragged) || isRecon(target)) {
+                if (!isRecon(dragged) || !isRecon(target) || all_spectra[dragged].spectrum_origin !== all_spectra[target].spectrum_origin) return;
+                moving = [dragged];
+                anchorMembers = [target];
+            }
+            else {
+                moving = groupOf(dragged);
+                anchorMembers = groupOf(target);
+            }
+            if (moving.includes(target)) return;
+            const rest = seq.filter(i => !moving.includes(i));
+            const anchor = after ? Math.max(...anchorMembers.map(i => rest.indexOf(i))) + 1 : Math.min(...anchorMembers.map(i => rest.indexOf(i)));
+            rest.splice(anchor, 0, ...moving);
+            applySpectrumOrder(rest);
+        }
+
         function renderList() {
             const fragment = document.createDocumentFragment();
             const isRecon = spectrum => spectrum.spectrum_origin >= 0 && spectrum.spectrum_origin < 10000;
             // Reconstructed spectra are listed right after their parent experimental spectrum
             const order = [];
-            all_spectra.forEach((spectrum, index) => {
+            const sequence = getOrderedIndices();
+            sequence.forEach(index => {
+                const spectrum = all_spectra[index];
                 if (!spectrum || spectrum.spectrum_origin === -3 || isRecon(spectrum)) return;
                 order.push(index);
-                all_spectra.forEach((child, childIndex) => {
+                sequence.forEach(childIndex => {
+                    const child = all_spectra[childIndex];
                     if (child && child.spectrum_origin === index && isRecon(child)) order.push(childIndex);
                 });
             });
-            all_spectra.forEach((spectrum, index) => {
+            sequence.forEach(index => {
+                const spectrum = all_spectra[index];
                 if (spectrum && isRecon(spectrum) && !order.includes(index) && spectrum.spectrum_origin !== -3) order.push(index);
             });
             order.forEach(index => {
                 const spectrum = all_spectra[index];
                 const row = document.createElement("li");
+                row.draggable = true;
+                row.addEventListener("dragstart", event => {
+                    draggedSpectrum = index;
+                    event.dataTransfer.effectAllowed = "move";
+                    event.dataTransfer.setData("text/plain", String(index));
+                    row.classList.add("windows-1d-dragging");
+                });
+                row.addEventListener("dragend", () => {
+                    draggedSpectrum = null;
+                    row.classList.remove("windows-1d-dragging");
+                    clearDropMarks();
+                });
+                row.addEventListener("dragover", event => {
+                    if (draggedSpectrum === null || draggedSpectrum === index) return;
+                    event.preventDefault();
+                    const rect = row.getBoundingClientRect();
+                    clearDropMarks();
+                    row.classList.add(event.clientY > rect.top + rect.height / 2 ? "windows-1d-drop-after" : "windows-1d-drop-before");
+                });
+                row.addEventListener("drop", event => {
+                    if (draggedSpectrum === null) return;
+                    event.preventDefault();
+                    const rect = row.getBoundingClientRect();
+                    const dragged = draggedSpectrum;
+                    draggedSpectrum = null;
+                    clearDropMarks();
+                    moveSpectrum(dragged, index, event.clientY > rect.top + rect.height / 2);
+                });
                 row.classList.toggle("windows-1d-spectrum-current", typeof main_plot !== "undefined" && main_plot && main_plot.current_spectrum_index === index);
                 if (isRecon(spectrum)) row.classList.add("windows-1d-spectrum-child");
                 const actions = document.createElement("div");
