@@ -572,6 +572,11 @@
                             <strong>Global Controls:</strong>
                             <button onclick="resetzoom()">Reset all Zoom</button>
                             <button onclick="popzoom()">Zoom Back</button>
+                            <form onsubmit="set_view_center_ppm_3d(); return false;" style="display: inline-block; margin: 4px 10px;">
+                                <label for="view_center_ppm"><strong>View center X Y Z (ppm):</strong></label>
+                                <input type="text" id="view_center_ppm" required placeholder="X Y Z" style="width: 200px;">
+                                <button type="submit">Set Center</button>
+                            </form>
                             <label for="plot_font_size">Plot font size: </label>
                             <input type="number" id="plot_font_size" value="24" min="12" max="72">
                             <button onclick="download_plot()">Download plot</button>
@@ -665,6 +670,7 @@
                                             style="font-size: 12px; font-weight: bold; padding: 4px 6px; border-bottom: 1px solid #e0e0e0; flex-shrink: 0; line-height: 1.3;">
                                             <span>1D Trace Along z</span>
                                         </div>
+                                        <button type="button" class="send-3d-trace" onclick="send_trace_to_3d_traces('z', 'vert_trace_svg_xy')" style="display: none;">Send to traces</button>
                                         <svg id="vert_trace_svg_xy" style="width: 100%; flex-grow: 1; display: block;"></svg>
                                     </div>
                                 </div>
@@ -700,6 +706,7 @@
                                             style="font-size: 12px; font-weight: bold; padding: 4px 6px; border-bottom: 1px solid #e0e0e0; flex-shrink: 0; line-height: 1.3;">
                                             <span>1D Trace Along y</span>
                                         </div>
+                                        <button type="button" class="send-3d-trace" onclick="send_trace_to_3d_traces('y', 'vert_trace_svg_xz')" style="display: none;">Send to traces</button>
                                         <svg id="vert_trace_svg_xz" style="width: 100%; flex-grow: 1; display: block;"></svg>
                                     </div>
                                 </div>
@@ -735,12 +742,19 @@
                                             style="font-size: 12px; font-weight: bold; padding: 4px 6px; border-bottom: 1px solid #e0e0e0; flex-shrink: 0; line-height: 1.3;">
                                             <span>1D Trace Along x</span>
                                         </div>
+                                        <button type="button" class="send-3d-trace" onclick="send_trace_to_3d_traces('x', 'vert_trace_svg_yz')" style="display: none;">Send to traces</button>
                                         <svg id="vert_trace_svg_yz" style="width: 100%; flex-grow: 1; display: block;"></svg>
                                     </div>
                                 </div>
                             </div>
                         </div>
                     </div>
+                </div>
+
+                <div id="3d_trace"
+                    style="width: 98%; box-sizing: border-box; border: 2px solid #666; padding: 10px; border-radius: 12px; background: #fff;">
+                    <h2 style="text-align: center; margin-top: 0;">Saved 13C Traces</h2>
+                    <div id="3d_trace_list" style="display: flex; flex-wrap: wrap; justify-content: center; gap: 10px;"></div>
                 </div>
 
                 <!-- Section 2: Projected 2D View -->
@@ -808,6 +822,7 @@
                                             style="font-size: 12px; font-weight: bold; padding: 4px 6px; border-bottom: 1px solid #e0e0e0; flex-shrink: 0; line-height: 1.3;">
                                             <span>1D Trace Along z</span>
                                         </div>
+                                        <button type="button" class="send-3d-trace" onclick="send_trace_to_3d_traces('z', 'vert_trace_svg_proj')" style="display: none;">Send to traces</button>
                                         <svg id="vert_trace_svg_proj" style="width: 100%; flex-grow: 1; display: block;"></svg>
                                     </div>
                                 </div>
@@ -883,6 +898,7 @@
                                             style="font-size: 12px; font-weight: bold; padding: 4px 6px; border-bottom: 1px solid #e0e0e0; flex-shrink: 0; line-height: 1.3;">
                                             <span>1D Trace Along y</span>
                                         </div>
+                                        <button type="button" class="send-3d-trace" onclick="send_trace_to_3d_traces('y', 'vert_trace_svg_proj_y')" style="display: none;">Send to traces</button>
                                         <svg id="vert_trace_svg_proj_y" style="width: 100%; flex-grow: 1; display: block;"></svg>
                                     </div>
                                 </div>
@@ -947,6 +963,7 @@
                                             style="font-size: 12px; font-weight: bold; padding: 4px 6px; border-bottom: 1px solid #e0e0e0; flex-shrink: 0; line-height: 1.3;">
                                             <span>1D Trace Along x</span>
                                         </div>
+                                        <button type="button" class="send-3d-trace" onclick="send_trace_to_3d_traces('x', 'vert_trace_svg_proj_x')" style="display: none;">Send to traces</button>
                                         <svg id="vert_trace_svg_proj_x" style="width: 100%; flex-grow: 1; display: block;"></svg>
                                     </div>
                                 </div>
@@ -1082,7 +1099,7 @@
 
             <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.22.0/dist/tf.min.js"></script>
             <script type="text/javascript" src="js/tfjs_infer_full_pipeline.js?v=20261029_2"></script>
-            <script type="text/javascript" src="js/3d.js?v=20261030_1"></script>
+            <script type="text/javascript" src="js/3d.js?v=20261205_2"></script>
         </div>
 </body>
 

@@ -434,6 +434,10 @@ function reset_3d_dataset_state(keepNuclei = false) {
     // Release large contiguous visualization buffers from previous dataset.
     current_volume_data = null;
     clear_all_1d_traces();
+    saved_3d_trace_observers.forEach(observer => observer.disconnect());
+    saved_3d_trace_observers.clear();
+    const saved_traces = document.getElementById('3d_trace_list');
+    if (saved_traces) saved_traces.replaceChildren();
 
     spectrum_proj = null;
     spectrum_proj_y = null;
@@ -4656,6 +4660,28 @@ function popzoom() {
     }
 }
 
+function set_view_center_ppm_3d() {
+    if (!spectra_3d || spectra_3d.length === 0 || !main_plot || !main_plot_xz || !main_plot_yz) {
+        alert("Load a 3D spectrum before setting the view center.");
+        return;
+    }
+
+    const input = document.getElementById("view_center_ppm");
+    const parts = input.value.trim().split(/\s+/);
+    const number_pattern = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i;
+    const values = parts.map(Number);
+    if (parts.length !== 3 || parts.some(part => !number_pattern.test(part)) ||
+        values.some(value => !Number.isFinite(value))) {
+        alert("Enter three finite ppm values for X Y Z, separated by spaces.");
+        return;
+    }
+
+    main_plot.pan_to_center_ppm("x", values[0]);
+    main_plot.pan_to_center_ppm("y", values[1]);
+    main_plot_xz.pan_to_center_ppm("y", values[2]);
+    update_3d_crosshairs(true);
+}
+
 /**
  * Initializes main plot.
  *
@@ -6569,8 +6595,9 @@ function render_trace_3d(svgId, points, xDomain, lineColor, points_recon = null)
  * @param {Array<number>} yDomain - Vertical ppm domain [start, end]
  * @param {string} lineColor - Primary trace stroke color
  * @param {Array<{ppm: number, value: number}>|null} [points_recon] - Optional reconstructed trace points
+ * @param {function|null} [on_zoom] - Optional handler for independent trace zoom
  */
-function render_vertical_trace_3d(svgId, points, yDomain, lineColor, points_recon = null) {
+function render_vertical_trace_3d(svgId, points, yDomain, lineColor, points_recon = null, on_zoom = null) {
     const svgEl = document.getElementById(svgId);
     if (!svgEl) return;
 
@@ -6709,14 +6736,22 @@ function render_vertical_trace_3d(svgId, points, yDomain, lineColor, points_reco
             .style('pointer-events', 'none');
     }
 
+    const set_zoom = domain => {
+        if (on_zoom) {
+            on_zoom(domain);
+        } else {
+            trace_zoom_domains[svgId] = domain;
+            update_1d_traces_from_center();
+        }
+    };
+
     // Brush for vertical PPM zooming
     const brush = d3.brushY()
         .extent([[m.left, m.top], [m.left + plotWidth, m.top + plotHeight]])
         .on('end', function (event) {
             if (!event.selection) return;
             const [py0, py1] = event.selection;
-            trace_zoom_domains[svgId] = [yScale.invert(py1), yScale.invert(py0)];
-            update_1d_traces_from_center();
+            set_zoom([yScale.invert(py1), yScale.invert(py0)]);
         });
 
     svg.append('g')
@@ -6735,15 +6770,74 @@ function render_vertical_trace_3d(svgId, points, yDomain, lineColor, points_reco
         const ratio = Math.abs(span) > 1e-12 ? (pivotPpm - yDomain[0]) / span : 0.5;
         const newStart = pivotPpm - newSpan * ratio;
         const newEnd = newStart + newSpan;
-        trace_zoom_domains[svgId] = [newStart, newEnd];
-        update_1d_traces_from_center();
+        set_zoom([newStart, newEnd]);
     });
 
     // Double-click to reset zoom
     svg.on('dblclick', function () {
-        trace_zoom_domains[svgId] = null;
-        update_1d_traces_from_center();
+        set_zoom(null);
     });
+}
+
+let saved_3d_trace_id = 0;
+const saved_3d_trace_observers = new Set();
+
+function send_trace_to_3d_traces(dim, source_svg_id) {
+    const s0 = spectra_3d[0];
+    const center = get_crosshair_center_ppm_3d();
+    const plane_dims = ['x', 'y', 'z'].filter(axis => axis !== dim);
+    if (!s0 || !center || plane_dims.length !== 2 ||
+        get_3d_dim_nucleus_type(dim, s0) !== '13C' ||
+        !is_1h_15n_2d_plot(plane_dims[0], plane_dims[1], s0)) {
+        alert("A 1H-15N plane with a 13C trace is required.");
+        return;
+    }
+
+    const indices = {
+        x: clamp_index_3d((center.ppm_x - s0.x_ppm_start) / s0.x_ppm_step, s0.n_direct),
+        y: clamp_index_3d((center.ppm_y - s0.y_ppm_start) / s0.y_ppm_step, s0.n_indirect),
+        z: clamp_index_3d((center.ppm_z - s0.z_ppm_start) / s0.z_ppm_step, spectra_3d.length)
+    };
+    const required_slices = dim === 'z' ? spectra_3d : [spectra_3d[indices.z]];
+    if (required_slices.some(slice => !slice || !slice.raw_data || slice.raw_data.length < s0.n_direct * s0.n_indirect)) {
+        alert("The spectrum data needed for this trace is not available.");
+        return;
+    }
+
+    const points = extract_trace_3d(dim, indices.x, indices.y, indices.z, s0);
+    const recon = theoretical_spectra_3d.length
+        ? extract_trace_3d(dim, indices.x, indices.y, indices.z, s0, theoretical_spectra_3d)
+        : null;
+    const h_dim = plane_dims.find(axis => get_3d_dim_nucleus_type(axis, s0) === '1H');
+    const n_dim = plane_dims.find(axis => get_3d_dim_nucleus_type(axis, s0) === '15N');
+    const card = document.createElement('div');
+    card.style.cssText = 'width: 240px; height: 500px; min-width: 200px; min-height: 260px; resize: both; overflow: hidden; border: 1px solid #ccc; background: #fafafa; text-align: center; display: flex; flex-direction: column; box-sizing: border-box;';
+    const label = document.createElement('div');
+    label.textContent = `1H: ${center['ppm_' + h_dim].toFixed(3)} ppm, 15N: ${center['ppm_' + n_dim].toFixed(3)} ppm`;
+    const remove = document.createElement('button');
+    remove.type = 'button';
+    remove.textContent = 'Remove';
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    svg.id = 'saved_3d_trace_' + (++saved_3d_trace_id);
+    svg.style.cssText = 'width: 100%; flex: 1; min-height: 0; display: block;';
+    svg.setAttribute('aria-label', 'Saved 13C trace; drag or scroll to zoom, double-click to reset');
+    card.append(label, remove, svg);
+    document.getElementById('3d_trace_list').appendChild(card);
+    const initial_domain = (trace_zoom_domains[source_svg_id] || get_trace_domain_3d(dim, s0)).slice();
+    let domain = initial_domain;
+    const redraw = () => render_vertical_trace_3d(svg.id, points, domain, '#0000ff', recon, new_domain => {
+        domain = new_domain || initial_domain;
+        redraw();
+    });
+    const observer = new ResizeObserver(redraw);
+    saved_3d_trace_observers.add(observer);
+    remove.onclick = () => {
+        observer.disconnect();
+        saved_3d_trace_observers.delete(observer);
+        card.remove();
+    };
+    observer.observe(svg);
+    redraw();
 }
 
 
@@ -6869,7 +6963,11 @@ function update_1d_traces_from_center() {
         const showVert = is_1h_15n_2d_plot(cfg.dimA, cfg.dimB, s0);
         cfg.boxIds.forEach(boxId => {
             const box = document.getElementById(boxId);
-            if (box) box.style.display = showVert ? 'flex' : 'none';
+            if (box) {
+                box.style.display = showVert ? 'flex' : 'none';
+                const button = box.querySelector('.send-3d-trace');
+                if (button) button.style.display = showVert && get_3d_dim_nucleus_type(cfg.otherDim, s0) === '13C' ? '' : 'none';
+            }
         });
         if (showVert) {
             cfg.labelIds.forEach(lblId => {
@@ -7115,7 +7213,7 @@ function update_1d_traces_from_center() {
 /**
  * Updates 3D crosshairs.
  */
-function update_3d_crosshairs() {
+function update_3d_crosshairs(force_center_input = false) {
     if (!spectra_3d || spectra_3d.length === 0) return;
 
     let s = spectra_3d[0]; // Reference for PPM calculation
@@ -7195,6 +7293,11 @@ function update_3d_crosshairs() {
             Y: ${ppm_y.toFixed(3)} ppm (${dy})<br>
             Z: ${ppm_z.toFixed(3)} ppm (${dz})
         `;
+    }
+
+    const center_input = document.getElementById("view_center_ppm");
+    if (center_input && (force_center_input || center_input !== document.activeElement)) {
+        center_input.value = [ppm_x, ppm_y, ppm_z].map(value => value.toFixed(2)).join(" ");
     }
 
     update_1d_traces_from_center();
