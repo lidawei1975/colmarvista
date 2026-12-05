@@ -271,6 +271,17 @@
             <!-- Slice Control -->
             <!-- Slice Control Moved to Main Plot Area -->
 
+            <div id="3d_trace"
+                style="width: 98%; box-sizing: border-box; border: 2px solid #666; padding: 10px; margin: 20px 0; border-radius: 12px; background: #fff;">
+                <h2 style="text-align: center; margin-top: 0;">Saved 13C Traces</h2>
+                <div style="text-align: center; margin-bottom: 10px;">
+                    <button type="button" onclick="save_3d_traces()">Save traces</button>
+                    <button type="button" onclick="document.getElementById('load_3d_traces_file').click()">Load traces</button>
+                    <input type="file" id="load_3d_traces_file" accept=".json,application/json" style="display: none;" onchange="load_3d_traces(this)">
+                </div>
+                <div id="3d_trace_list" style="display: flex; flex-wrap: wrap; justify-content: center; gap: 10px;"></div>
+            </div>
+
             <div class="flex-container" id="main_plot_area"
                 style="display:none; flex-direction: column; gap: 30px; align-items: center;">
 
@@ -751,12 +762,6 @@
                     </div>
                 </div>
 
-                <div id="3d_trace"
-                    style="width: 98%; box-sizing: border-box; border: 2px solid #666; padding: 10px; border-radius: 12px; background: #fff;">
-                    <h2 style="text-align: center; margin-top: 0;">Saved 13C Traces</h2>
-                    <div id="3d_trace_list" style="display: flex; flex-wrap: wrap; justify-content: center; gap: 10px;"></div>
-                </div>
-
                 <!-- Section 2: Projected 2D View -->
                 <div id="container_projection_view"
                     style="width: 98%; box-sizing: border-box; border: 2px solid #2a9d8f; padding: 10px; border-radius: 12px; background: #fff; box-shadow: 0 4px 15px rgba(0,0,0,0.1); display: none;">
@@ -1099,7 +1104,7 @@
 
             <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.22.0/dist/tf.min.js"></script>
             <script type="text/javascript" src="js/tfjs_infer_full_pipeline.js?v=20261029_2"></script>
-            <script type="text/javascript" src="js/3d.js?v=20261205_2"></script>
+            <script type="text/javascript" src="js/3d.js?v=20261205_3"></script>
         </div>
 </body>
 

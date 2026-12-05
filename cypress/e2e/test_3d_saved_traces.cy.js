@@ -107,6 +107,94 @@ describe('Saved 3D carbon traces', () => {
             .should(path => expect(path.attr('d')).to.equal(otherPath));
     });
 
+    it('reorders and round-trips traces, including zoom, size and reconstruction', () => {
+        let transfer;
+        let saved;
+        cy.window().then(win => {
+            win.theoretical_spectra_3d = win.spectra_3d.map(s => ({
+                raw_data: Float32Array.from(s.raw_data, value => value + 1000)
+            }));
+            win.update_1d_traces_from_center();
+            cy.stub(win, 'download_binary_file').as('downloadTraces');
+            transfer = new win.DataTransfer();
+        });
+        cy.get('#vert_trace_box_xy .send-3d-trace').click();
+        cy.window().then(win => {
+            win.main_plot.xRange.domain([8, 6]);
+            win.update_1d_traces_from_center();
+        });
+        cy.get('#vert_trace_box_xy .send-3d-trace').click();
+        cy.get('#3d_trace_list > div').first().invoke('css', 'height', '650px');
+        cy.get('#3d_trace_list > div').first().find('svg').then(svg => {
+            const rect = svg[0].getBoundingClientRect();
+            cy.wrap(svg).trigger('wheel', {
+                eventConstructor: 'WheelEvent', deltaY: -100,
+                clientX: rect.left + rect.width / 2, clientY: rect.top + rect.height / 2
+            });
+        });
+        cy.window().then(win => {
+            const cards = win.document.getElementById('3d_trace_list').children;
+            const rect = cards[1].getBoundingClientRect();
+            const options = { bubbles: true, cancelable: true, dataTransfer: transfer, clientX: rect.right - 5 };
+            cards[0].querySelector('[draggable=true]').dispatchEvent(new win.DragEvent('dragstart', options));
+            cards[1].dispatchEvent(new win.DragEvent('dragover', options));
+            cards[1].dispatchEvent(new win.DragEvent('drop', options));
+        });
+        cy.get('#3d_trace_list > div').first().should('contain.text', '1H: 7.000 ppm');
+        cy.contains('#3d_trace button', 'Save traces').click();
+        cy.get('@downloadTraces').should('have.been.calledOnce').then(stub => {
+            const args = stub.firstCall.args;
+            expect(args[1]).to.equal('3d_traces.json');
+            saved = JSON.parse(new TextDecoder().decode(args[0]));
+            expect(saved.traces.map(trace => trace.h_ppm)).to.deep.equal([7, 8]);
+            expect(saved.traces[1].height).to.equal(650);
+            expect(saved.traces[1].domain).not.to.deep.equal(saved.traces[1].initial_domain);
+            expect(saved.traces[1].recon.map(point => point.value)).to.deep.equal([1004, 1104, 1204]);
+        });
+        cy.then(() => {
+            cy.get('#load_3d_traces_file').selectFile({
+                contents: Cypress.Buffer.from(JSON.stringify(saved)), fileName: 'traces.json'
+            }, { force: true });
+        });
+        cy.get('#3d_trace_list > div').should('have.length', 4);
+        cy.get('#3d_trace_list > div button').each(button => cy.wrap(button).click());
+        cy.window().then(win => { win.spectra_3d = []; });
+        cy.then(() => {
+            cy.get('#load_3d_traces_file').selectFile({
+                contents: Cypress.Buffer.from(JSON.stringify(saved)), fileName: 'traces.json'
+            }, { force: true });
+        });
+        cy.get('#3d_trace_list > div').should('have.length', 2);
+        cy.get('#3d_trace_list > div').first().should('contain.text', '1H: 7.000 ppm');
+        cy.get('#3d_trace_list > div').last().should('contain.text', '1H: 8.000 ppm')
+            .should('have.css', 'height', '650px');
+        cy.get('#3d_trace_list > div').last().find('g[clip-path] path').should('have.length', 2)
+            .first().then(path => {
+                expect(path[0].__data__.map(point => point.value)).to.deep.equal([4, 104, 204]);
+            });
+        cy.contains('#3d_trace button', 'Save traces').click();
+        cy.get('@downloadTraces').should('have.been.calledTwice').then(stub => {
+            const roundtrip = JSON.parse(new TextDecoder().decode(stub.secondCall.args[0]));
+            expect(roundtrip.traces).to.deep.equal(saved.traces);
+        });
+    });
+
+    it('rejects invalid trace files without changing the existing collection', () => {
+        cy.get('#vert_trace_box_xy .send-3d-trace').click();
+        cy.on('window:alert', message => {
+            expect(message).to.match(/trace file/i);
+        });
+        for (const contents of ['not json', JSON.stringify({
+            format: 'colmarvista-3d-traces', version: 1, traces: [{ h_ppm: 8 }]
+        })]) {
+            cy.get('#load_3d_traces_file').selectFile({
+                contents: Cypress.Buffer.from(contents), fileName: 'bad.json'
+            }, { force: true });
+        }
+        cy.get('#3d_trace_list > div').should('have.length', 1)
+            .first().should('contain.text', '1H: 8.000 ppm');
+    });
+
     it('uses the correct plane for a different nucleus order and clears traces on dataset reset', () => {
         cy.window().then(win => {
             win.last_fid_nuclei = { x: '13C', y: '15N', z: '1H' };

@@ -436,6 +436,7 @@ function reset_3d_dataset_state(keepNuclei = false) {
     clear_all_1d_traces();
     saved_3d_trace_observers.forEach(observer => observer.disconnect());
     saved_3d_trace_observers.clear();
+    saved_3d_traces.clear();
     const saved_traces = document.getElementById('3d_trace_list');
     if (saved_traces) saved_traces.replaceChildren();
 
@@ -6781,6 +6782,8 @@ function render_vertical_trace_3d(svgId, points, yDomain, lineColor, points_reco
 
 let saved_3d_trace_id = 0;
 const saved_3d_trace_observers = new Set();
+const saved_3d_traces = new Map();
+let dragged_3d_trace = null;
 
 function send_trace_to_3d_traces(dim, source_svg_id) {
     const s0 = spectra_3d[0];
@@ -6810,10 +6813,44 @@ function send_trace_to_3d_traces(dim, source_svg_id) {
         : null;
     const h_dim = plane_dims.find(axis => get_3d_dim_nucleus_type(axis, s0) === '1H');
     const n_dim = plane_dims.find(axis => get_3d_dim_nucleus_type(axis, s0) === '15N');
+    const initial_domain = (trace_zoom_domains[source_svg_id] || get_trace_domain_3d(dim, s0)).slice();
+    add_saved_3d_trace({
+        h_ppm: center['ppm_' + h_dim], n_ppm: center['ppm_' + n_dim],
+        points, recon, initial_domain, domain: initial_domain.slice(), width: 240, height: 500
+    });
+}
+
+function add_saved_3d_trace(trace) {
     const card = document.createElement('div');
-    card.style.cssText = 'width: 240px; height: 500px; min-width: 200px; min-height: 260px; resize: both; overflow: hidden; border: 1px solid #ccc; background: #fafafa; text-align: center; display: flex; flex-direction: column; box-sizing: border-box;';
+    card.style.cssText = 'min-width: 200px; min-height: 260px; resize: both; overflow: hidden; border: 1px solid #ccc; background: #fafafa; text-align: center; display: flex; flex-direction: column; box-sizing: border-box;';
+    card.style.width = trace.width + 'px';
+    card.style.height = trace.height + 'px';
+    const handle = document.createElement('div');
+    handle.textContent = 'Drag to reorder';
+    handle.draggable = true;
+    handle.style.cssText = 'cursor: grab; background: #eee; font-size: 12px; flex-shrink: 0;';
+    handle.addEventListener('dragstart', event => {
+        dragged_3d_trace = card;
+        event.dataTransfer.effectAllowed = 'move';
+        event.dataTransfer.setData('text/plain', '3d-trace');
+    });
+    handle.addEventListener('dragend', () => { dragged_3d_trace = null; });
+    card.addEventListener('dragover', event => {
+        if (dragged_3d_trace && dragged_3d_trace !== card) {
+            event.preventDefault();
+            event.dataTransfer.dropEffect = 'move';
+        }
+    });
+    card.addEventListener('drop', event => {
+        if (!dragged_3d_trace || dragged_3d_trace === card) return;
+        event.preventDefault();
+        const rect = card.getBoundingClientRect();
+        const before = event.clientX < rect.left + rect.width / 2;
+        card.parentElement.insertBefore(dragged_3d_trace, before ? card : card.nextSibling);
+        dragged_3d_trace = null;
+    });
     const label = document.createElement('div');
-    label.textContent = `1H: ${center['ppm_' + h_dim].toFixed(3)} ppm, 15N: ${center['ppm_' + n_dim].toFixed(3)} ppm`;
+    label.textContent = `1H: ${trace.h_ppm.toFixed(3)} ppm, 15N: ${trace.n_ppm.toFixed(3)} ppm`;
     const remove = document.createElement('button');
     remove.type = 'button';
     remove.textContent = 'Remove';
@@ -6821,12 +6858,11 @@ function send_trace_to_3d_traces(dim, source_svg_id) {
     svg.id = 'saved_3d_trace_' + (++saved_3d_trace_id);
     svg.style.cssText = 'width: 100%; flex: 1; min-height: 0; display: block;';
     svg.setAttribute('aria-label', 'Saved 13C trace; drag or scroll to zoom, double-click to reset');
-    card.append(label, remove, svg);
+    card.append(handle, label, remove, svg);
     document.getElementById('3d_trace_list').appendChild(card);
-    const initial_domain = (trace_zoom_domains[source_svg_id] || get_trace_domain_3d(dim, s0)).slice();
-    let domain = initial_domain;
-    const redraw = () => render_vertical_trace_3d(svg.id, points, domain, '#0000ff', recon, new_domain => {
-        domain = new_domain || initial_domain;
+    saved_3d_traces.set(card, trace);
+    const redraw = () => render_vertical_trace_3d(svg.id, trace.points, trace.domain, '#0000ff', trace.recon, new_domain => {
+        trace.domain = new_domain || trace.initial_domain.slice();
         redraw();
     });
     const observer = new ResizeObserver(redraw);
@@ -6834,10 +6870,57 @@ function send_trace_to_3d_traces(dim, source_svg_id) {
     remove.onclick = () => {
         observer.disconnect();
         saved_3d_trace_observers.delete(observer);
+        saved_3d_traces.delete(card);
         card.remove();
     };
     observer.observe(svg);
     redraw();
+}
+
+function save_3d_traces() {
+    const cards = Array.from(document.getElementById('3d_trace_list').children);
+    if (!cards.length) {
+        alert("There are no saved traces to export.");
+        return;
+    }
+    const traces = cards.map(card => ({
+        ...saved_3d_traces.get(card),
+        width: card.offsetWidth,
+        height: card.offsetHeight
+    }));
+    const json = JSON.stringify({ format: 'colmarvista-3d-traces', version: 1, traces });
+    download_binary_file(new TextEncoder().encode(json), '3d_traces.json');
+}
+
+function valid_saved_3d_trace(trace) {
+    const valid_domain = domain => Array.isArray(domain) && domain.length === 2 && domain.every(Number.isFinite);
+    const valid_points = points => Array.isArray(points) &&
+        points.every(point => point && Number.isFinite(point.ppm) && Number.isFinite(point.value));
+    return trace && Number.isFinite(trace.h_ppm) && Number.isFinite(trace.n_ppm) &&
+        valid_points(trace.points) && trace.points.length > 0 && (trace.recon === null || valid_points(trace.recon)) &&
+        valid_domain(trace.initial_domain) && valid_domain(trace.domain) &&
+        Number.isFinite(trace.width) && trace.width >= 200 &&
+        Number.isFinite(trace.height) && trace.height >= 260;
+}
+
+async function load_3d_traces(input) {
+    const file = input.files[0];
+    if (!file) return;
+    let data;
+    try {
+        data = JSON.parse(await file.text());
+    } catch (error) {
+        alert("Could not read the trace file: " + error.message);
+        input.value = '';
+        return;
+    }
+    input.value = '';
+    if (!data || data.format !== 'colmarvista-3d-traces' || data.version !== 1 ||
+        !Array.isArray(data.traces) || !data.traces.every(valid_saved_3d_trace)) {
+        alert("Invalid or unsupported 3D trace file.");
+        return;
+    }
+    data.traces.forEach(add_saved_3d_trace);
 }
 
 
