@@ -418,6 +418,9 @@
                     </button>
                     <button type="button" class="btn-secondary" onclick="toggle_peak_window_visibility()">Show/Hide Peak List</button>
                     <button type="button" class="btn-secondary" onclick="toggle_log_window_visibility()">Show/Hide Log</button>
+                    <input type="file" id="file_ground_truth" accept=".txt,.tsv,.csv" style="display: none;">
+                    <button type="button" class="btn-secondary" id="btn_load_ground_truth" onclick="document.getElementById('file_ground_truth').click()">Load Ground Truth</button>
+                    <span id="ground_truth_status" style="font-size: 12px; color: #475569; margin-left: 4px;"></span>
                 </div>
 
                 <div style="overflow-x: auto;">
@@ -448,23 +451,33 @@
                     <button type="button" onclick="pop_zoom_assign()">Zoom Back</button>
                     <button type="button" id="btn_toggle_peak_symbols_2d" onclick="toggle_peak_symbols_2d()">Hide 2D Peaks</button>
                     <button type="button" id="btn_toggle_peak_symbols_3d" onclick="toggle_peak_symbols_3d()">Hide 3D Peaks</button>
-                    <label style="margin-left: 10px; font-weight: bold;">Lowest level (× noise):</label>
-                    <input type="number" id="contour_start_multiplier" value="6.0" step="0.5" style="width: 55px;">
-                    <label style="margin-left: 8px; font-weight: bold;">Scale factor:</label>
-                    <input type="number" id="contour_scale_factor" value="1.4" step="0.05" style="width: 50px;">
-                    <button type="button" onclick="update_all_contour_levels_assign()">Update Contours</button>
-                    <br>
+                    <button type="button" id="btn_toggle_ground_truth" onclick="toggle_ground_truth_labels()" disabled>Hide Ground Truth</button>
+                    <button type="button" onclick="update_all_contour_levels_assign()" style="margin-left: 8px;">Update All Contours</button>
+                    <div style="margin-top: 8px;">
+                        <label style="font-weight: bold;">2D Lowest (× noise):</label>
+                        <input type="number" id="contour_start_multiplier_2d" value="6.0" step="0.5" min="0.5" style="width: 55px;">
+                        <label style="margin-left: 6px; font-weight: bold;">2D Scale:</label>
+                        <input type="number" id="contour_scale_factor_2d" value="1.4" step="0.05" min="1.05" style="width: 50px;">
+                        <button type="button" onclick="update_2d_contour_levels_assign()" style="margin-left: 4px;">Update 2D</button>
+                        <label style="margin-left: 16px; font-weight: bold;">3D Lowest (× noise):</label>
+                        <input type="number" id="contour_start_multiplier_3d" value="6.0" step="0.5" min="0.5" style="width: 55px;">
+                        <label style="margin-left: 6px; font-weight: bold;">3D Scale:</label>
+                        <input type="number" id="contour_scale_factor_3d" value="1.4" step="0.05" min="1.05" style="width: 50px;">
+                        <button type="button" onclick="update_3d_contour_levels_assign()" style="margin-left: 4px;">Update 3D</button>
+                    </div>
                     <div style="margin-top: 8px;">
                         <label><strong>HSQC Pos:</strong></label>
-                        <input type="color" id="color_hsqc_pos" value="#ff8c00" onchange="update_all_contour_levels_assign()" style="vertical-align: middle;">
+                        <input type="color" id="color_hsqc_pos" value="#ff8c00" onchange="update_2d_contour_levels_assign()" style="vertical-align: middle;">
                         <label style="margin-left: 6px;"><strong>HSQC Neg:</strong></label>
-                        <input type="color" id="color_hsqc_neg" value="#ff00ff" onchange="update_all_contour_levels_assign()" style="vertical-align: middle;">
+                        <input type="color" id="color_hsqc_neg" value="#ff00ff" onchange="update_2d_contour_levels_assign()" style="vertical-align: middle;">
                         <label style="margin-left: 12px;"><strong>3D Pos:</strong></label>
-                        <input type="color" id="color_3d_pos" value="#0000ff" onchange="update_all_contour_levels_assign()" style="vertical-align: middle;">
+                        <input type="color" id="color_3d_pos" value="#0000ff" onchange="update_3d_contour_levels_assign()" style="vertical-align: middle;">
                         <label style="margin-left: 6px;"><strong>3D Neg:</strong></label>
-                        <input type="color" id="color_3d_neg" value="#00cc44" onchange="update_all_contour_levels_assign()" style="vertical-align: middle;">
+                        <input type="color" id="color_3d_neg" value="#00cc44" onchange="update_3d_contour_levels_assign()" style="vertical-align: middle;">
                         <label style="margin-left: 12px;"><strong>Peaks:</strong></label>
                         <input type="color" id="color_peak_symbol" value="#00b4d8" onchange="redraw_all_peak_symbols_assign()" style="vertical-align: middle;">
+                        <label style="margin-left: 12px;"><strong>GT:</strong></label>
+                        <input type="color" id="color_ground_truth" value="#dc2626" onchange="redraw_ground_truth_labels()" style="vertical-align: middle;">
                         <label style="margin-left: 14px; cursor: pointer; font-weight: bold;">
                             <input type="checkbox" id="check_overlay_hsqc_on_3d" checked onchange="refresh_3d_plane_view()">
                             Overlay 2D HSQC on 3D Plane

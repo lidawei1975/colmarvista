@@ -659,9 +659,13 @@
             return { success: false, reason: 'HSQC peak list is empty.', deltaH: 0, deltaN: 0, matchedCount: 0, totalStrips: 0 };
         }
 
-        const strips = cluster3DPeaksToStrips(peaks3d, stripTolH, stripTolN);
+        const strips = options.skipClustering
+            ? (peaks3d || [])
+                .filter(p => Number.isFinite(p.h_ppm) && Number.isFinite(p.n_ppm))
+                .map(p => ({ h: p.h_ppm, n: p.n_ppm, weightSum: 1, weight: 1, count: 1 }))
+            : cluster3DPeaksToStrips(peaks3d, stripTolH, stripTolN);
         if (strips.length === 0) {
-            return { success: false, reason: '3D peak list is empty.', deltaH: 0, deltaN: 0, matchedCount: 0, totalStrips: 0 };
+            return { success: false, reason: 'Target peak list is empty.', deltaH: 0, deltaN: 0, matchedCount: 0, totalStrips: 0 };
         }
 
         // Step 1: Coarse 2D KDE/histogram voting grid over [-maxDeltaH, maxDeltaH] x [-maxDeltaN, maxDeltaN]
@@ -887,6 +891,49 @@
         return { incH, incN };
     }
 
+    /**
+     * Idempotently apply total (targetDeltaH, targetDeltaN) calibration to ground truth entries.
+     * Preserves raw_h_ppm / raw_n_ppm on each entry to prevent floating-point drift across updates.
+     *
+     * @param {Array<object>} entries
+     * @param {{ H: number, N: number }} appliedShift
+     * @param {number} targetDeltaH
+     * @param {number} targetDeltaN
+     * @returns {{ incH: number, incN: number, appliedShift: { H: number, N: number } }}
+     */
+    function applyCalibrationShiftToGroundTruth(entries, appliedShift, targetDeltaH, targetDeltaN) {
+        const prevH = (appliedShift && Number.isFinite(appliedShift.H)) ? appliedShift.H : 0;
+        const prevN = (appliedShift && Number.isFinite(appliedShift.N)) ? appliedShift.N : 0;
+        const nextH = Number.isFinite(targetDeltaH) ? targetDeltaH : 0;
+        const nextN = Number.isFinite(targetDeltaN) ? targetDeltaN : 0;
+        const incH = nextH - prevH;
+        const incN = nextN - prevN;
+
+        if (Array.isArray(entries)) {
+            for (const e of entries) {
+                if (!e) continue;
+                if (Number.isFinite(e.h_ppm)) {
+                    if (!Number.isFinite(e.raw_h_ppm)) e.raw_h_ppm = e.h_ppm - prevH;
+                    e.h_ppm = e.raw_h_ppm + nextH;
+                }
+                if (Number.isFinite(e.n_ppm)) {
+                    if (!Number.isFinite(e.raw_n_ppm)) e.raw_n_ppm = e.n_ppm - prevN;
+                    e.n_ppm = e.raw_n_ppm + nextN;
+                }
+            }
+        }
+
+        if (appliedShift && typeof appliedShift === 'object') {
+            appliedShift.H = nextH;
+            appliedShift.N = nextN;
+        }
+        return {
+            incH,
+            incN,
+            appliedShift: { H: nextH, N: nextN }
+        };
+    }
+
     global.AssignCalibration = Object.freeze({
         normalizeNucleusLabel,
         inferNucleusFromFrq,
@@ -899,7 +946,7 @@
         extract3DMaxProjectionHN,
         cluster3DPeaksToStrips,
         computeHNCalibration,
-        applyCalibrationShiftTo3D
+        applyCalibrationShiftTo3D,
+        applyCalibrationShiftToGroundTruth
     });
 })(window);
-

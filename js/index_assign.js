@@ -31,6 +31,11 @@ var mathTool = new ldwmath();
         plot3d: null,
         contourWorker: null,
         wasm2dRunner: null,
+        groundTruth: [],
+        groundTruthFileName: '',
+        groundTruthAppliedShift: { H: 0, N: 0 },
+        groundTruthCalibrationResult: null,
+        showGroundTruth: true,
         showPeakSymbols2D: true,
         showPeakSymbols3D: true,
         use3dMaxProjection: false,
@@ -197,8 +202,14 @@ var mathTool = new ldwmath();
 
         const hsqcHasPeaks = assignState.datasets.hsqc.peaks.length > 0;
         const any3dHasPeaks = SLOT_KEYS_3D.some(k => assignState.datasets[k].peaks.length > 0);
+        const gtHasHN = (assignState.groundTruth || []).some(e => Number.isFinite(e.h_ppm) && Number.isFinite(e.n_ppm));
         const recalBtn = document.getElementById('btn_recalibrate_all');
-        if (recalBtn) recalBtn.disabled = !(hsqcHasPeaks && any3dHasPeaks) || assignState.isDeconvolving;
+        if (recalBtn) recalBtn.disabled = !(hsqcHasPeaks && (any3dHasPeaks || gtHasHN)) || assignState.isDeconvolving;
+
+        const gtToggleBtn = document.getElementById('btn_toggle_ground_truth');
+        if (gtToggleBtn) {
+            gtToggleBtn.disabled = !(assignState.groundTruth && assignState.groundTruth.length > 0);
+        }
 
         const mainArea = document.getElementById('main_plot_area');
         if (mainArea) {
@@ -213,11 +224,21 @@ var mathTool = new ldwmath();
             : [0, 0, 1, 1.0];
     }
 
-    function calculateLevels(noise, scaleOverride, count = 30) {
-        const mulInput = document.getElementById('contour_start_multiplier');
-        const scaleInput = document.getElementById('contour_scale_factor');
+    function getContourParams(kind) {
+        const suffix = kind === '3d' ? '_3d' : '_2d';
+        const mulInput = document.getElementById('contour_start_multiplier' + suffix)
+            || document.getElementById('contour_start_multiplier');
+        const scaleInput = document.getElementById('contour_scale_factor' + suffix)
+            || document.getElementById('contour_scale_factor');
         const mul = (mulInput && parseFloat(mulInput.value) > 0) ? parseFloat(mulInput.value) : 6.0;
-        const scale = scaleOverride || ((scaleInput && parseFloat(scaleInput.value) > 1.0) ? parseFloat(scaleInput.value) : 1.4);
+        const scale = (scaleInput && parseFloat(scaleInput.value) > 1.0) ? parseFloat(scaleInput.value) : 1.4;
+        return { mul, scale };
+    }
+
+    function calculateLevels(noise, kind = '2d', scaleOverride = null, count = 30) {
+        const params = getContourParams(kind);
+        const mul = params.mul;
+        const scale = (typeof scaleOverride === 'number' && scaleOverride > 1.0) ? scaleOverride : params.scale;
         const levels = [];
         let cur = Math.max(noise, 1e-12) * mul;
         for (let i = 0; i < count; i++) {
@@ -227,8 +248,8 @@ var mathTool = new ldwmath();
         return levels;
     }
 
-    function calculateNegativeLevels(noise, scaleOverride, count = 30) {
-        return calculateLevels(noise, scaleOverride, count).map(v => -v);
+    function calculateNegativeLevels(noise, kind = '2d', scaleOverride = null, count = 30) {
+        return calculateLevels(noise, kind, scaleOverride, count).map(v => -v);
     }
 
     function readFileAsBuffer(file) {
@@ -309,8 +330,8 @@ var mathTool = new ldwmath();
 
             norm.specHN.spectrum_color = posColor;
             norm.specHN.spectrum_color_negative = negColor;
-            norm.specHN.levels = calculateLevels(norm.specHN.noise_level);
-            norm.specHN.negative_levels = calculateNegativeLevels(norm.specHN.noise_level);
+            norm.specHN.levels = calculateLevels(norm.specHN.noise_level, '2d');
+            norm.specHN.negative_levels = calculateNegativeLevels(norm.specHN.noise_level, '2d');
             norm.specHN.cached_contour_pos = null;
             norm.specHN.cached_contour_neg = null;
 
@@ -405,8 +426,8 @@ var mathTool = new ldwmath();
             const negColor = (document.getElementById('color_3d_neg') || {}).value || '#00cc44';
             const s0 = planes[0];
             const noise = Math.max(s0.noise_level || 1e-6, 1e-12);
-            const levels = calculateLevels(noise);
-            const negLevels = calculateNegativeLevels(noise);
+            const levels = calculateLevels(noise, '3d');
+            const negLevels = calculateNegativeLevels(noise, '3d');
 
             for (const p of planes) {
                 p.spectrum_color = posColor;
@@ -817,6 +838,9 @@ var mathTool = new ldwmath();
         if (typeof targetPlot.draw_extra_peaks === 'function') {
             targetPlot.draw_extra_peaks();
         }
+        if (targetPlot === assignState.plotHsqc) {
+            drawGroundTruthLabelsOnHsqc();
+        }
     }
 
     function handleSyncedPlotChange(sourcePlot) {
@@ -825,6 +849,9 @@ var mathTool = new ldwmath();
         try {
             if (typeof sourcePlot.draw_extra_peaks === 'function') {
                 sourcePlot.draw_extra_peaks();
+            }
+            if (sourcePlot === assignState.plotHsqc) {
+                drawGroundTruthLabelsOnHsqc();
             }
             const xDom = sourcePlot.xRange.domain();
             const yDom = sourcePlot.yRange.domain();
@@ -945,8 +972,8 @@ var mathTool = new ldwmath();
                     const negColor = (document.getElementById('color_3d_neg') || {}).value || '#00cc44';
                     proj.spectrum_color = posColor;
                     proj.spectrum_color_negative = negColor;
-                    proj.levels = calculateLevels(proj.noise_level);
-                    proj.negative_levels = calculateNegativeLevels(proj.noise_level);
+                    proj.levels = calculateLevels(proj.noise_level, '3d');
+                    proj.negative_levels = calculateNegativeLevels(proj.noise_level, '3d');
                     ds.maxProjPlane2D = proj;
                 }
             }
@@ -1006,6 +1033,7 @@ var mathTool = new ldwmath();
         if (!assignState.plotHsqc || !hsqc.loaded || !hsqc.specHN) return;
         renderSpectraToPlot(assignState.plotHsqc, [hsqc.specHN]);
         drawHsqcPeakSymbols();
+        drawGroundTruthLabelsOnHsqc();
     }
 
     function render3dPlanePlot() {
@@ -1083,6 +1111,266 @@ var mathTool = new ldwmath();
             }
         }
         assignState.plot3d.add_extra_peaks(markers);
+    }
+
+    // -------------------------------------------------------------------------
+    // Ground Truth Assignment File Loader & 2D HSQC Overlay
+    // -------------------------------------------------------------------------
+
+    function parseShiftToken(tok) {
+        if (tok === undefined || tok === null) return null;
+        const s = String(tok).trim();
+        if (!s || /^[-–—]+$/.test(s) || /^(na|n\/a|nan|\?|\.)$/i.test(s)) {
+            return null;
+        }
+        const v = Number(s);
+        return Number.isFinite(v) ? v : null;
+    }
+
+    function splitAssignmentRow(line, preferCsv) {
+        if (line.includes('\t')) {
+            return line.split('\t').map(s => s.trim());
+        }
+        if (preferCsv || (line.includes(',') && !/\s{2,}/.test(line))) {
+            return line.split(',').map(s => s.trim());
+        }
+        return line.trim().split(/\s+/);
+    }
+
+    function parseGroundTruthAssignmentText(text) {
+        const lines = String(text || '').split(/\r?\n/);
+        const entries = [];
+        let colMap = null;
+        let preferCsv = false;
+
+        for (let i = 0; i < lines.length; i++) {
+            const raw = lines[i].trim();
+            if (!raw || raw.startsWith('#') || /^[-=]+$/.test(raw)) continue;
+
+            if (!colMap) {
+                preferCsv = !raw.includes('\t') && raw.includes(',');
+                const hdrTokens = splitAssignmentRow(raw, preferCsv);
+                const normHdr = hdrTokens.map(h => h.toLowerCase().replace(/\s+/g, ''));
+                const hIdx = normHdr.findIndex(h => h === 'h' || h === 'hn' || h === '1h' || h === 'h_ppm');
+                const nIdx = normHdr.findIndex(h => h === 'n' || h === '15n' || h === 'n_ppm');
+                const aaIdx = normHdr.findIndex(h => h === 'aa' || h === 'res' || h === 'resname' || h === 'residue');
+                const idxIdx = normHdr.findIndex(h => h === 'index' || h === 'resid' || h === 'num' || h === 'seq' || h === '#');
+
+                if (hIdx >= 0 && nIdx >= 0) {
+                    colMap = {
+                        index: idxIdx,
+                        aa: aaIdx,
+                        h: hIdx,
+                        n: nIdx,
+                        ca_prev: normHdr.findIndex(h => h === 'ca(i-1)' || h === 'ca-1' || h === 'ca_prev'),
+                        ca: normHdr.findIndex(h => h === 'ca'),
+                        cb_prev: normHdr.findIndex(h => h === 'cb(i-1)' || h === 'cb-1' || h === 'cb_prev'),
+                        cb: normHdr.findIndex(h => h === 'cb'),
+                        co_prev: normHdr.findIndex(h => h === 'co(i-1)' || h === 'c(i-1)' || h === 'co-1' || h === 'co_prev'),
+                        co: normHdr.findIndex(h => h === 'co' || h === 'c')
+                    };
+                    continue;
+                }
+                // Fallback default column order: Index AA H N CA(i-1) CA CB(i-1) CB CO(i-1) CO
+                colMap = { index: 0, aa: 1, h: 2, n: 3, ca_prev: 4, ca: 5, cb_prev: 6, cb: 7, co_prev: 8, co: 9 };
+            }
+
+            const cols = splitAssignmentRow(raw, preferCsv);
+            if (cols.length < 4) continue;
+
+            const idxToken = colMap.index >= 0 ? cols[colMap.index] : '';
+            const idxNum = parseInt(idxToken, 10);
+            const aaToken = colMap.aa >= 0 ? String(cols[colMap.aa] || '').trim() : '';
+            const h_ppm = parseShiftToken(cols[colMap.h]);
+            const n_ppm = parseShiftToken(cols[colMap.n]);
+            const ca_prev = colMap.ca_prev >= 0 ? parseShiftToken(cols[colMap.ca_prev]) : null;
+            const ca = colMap.ca >= 0 ? parseShiftToken(cols[colMap.ca]) : null;
+            const cb_prev = colMap.cb_prev >= 0 ? parseShiftToken(cols[colMap.cb_prev]) : null;
+            const cb = colMap.cb >= 0 ? parseShiftToken(cols[colMap.cb]) : null;
+            const co_prev = colMap.co_prev >= 0 ? parseShiftToken(cols[colMap.co_prev]) : null;
+            const co = colMap.co >= 0 ? parseShiftToken(cols[colMap.co]) : null;
+
+            const hasValidIndex = Number.isFinite(idxNum);
+            const index = hasValidIndex ? idxNum : (entries.length + 1);
+            const label = `${hasValidIndex ? idxNum : index}${aaToken}`;
+
+            entries.push({
+                index,
+                aa: aaToken,
+                label,
+                h_ppm,
+                n_ppm,
+                raw_h_ppm: h_ppm,
+                raw_n_ppm: n_ppm,
+                ca_prev,
+                ca,
+                cb_prev,
+                cb,
+                co_prev,
+                co
+            });
+        }
+
+        const hsqcCount = entries.filter(e => Number.isFinite(e.h_ppm) && Number.isFinite(e.n_ppm)).length;
+        return { entries, hsqcCount };
+    }
+
+    function drawGroundTruthLabelsOnHsqc() {
+        const plot = assignState.plotHsqc;
+        if (!plot || !plot.$vis) return;
+
+        plot.$vis.selectAll('.ground-truth-group').remove();
+
+        if (!assignState.showGroundTruth || !assignState.groundTruth || assignState.groundTruth.length === 0) {
+            return;
+        }
+        if (!plot.xRange || !plot.yRange) return;
+
+        const hsqcEntries = assignState.groundTruth.filter(
+            e => Number.isFinite(e.h_ppm) && Number.isFinite(e.n_ppm)
+        );
+        if (hsqcEntries.length === 0) return;
+
+        const color = (document.getElementById('color_ground_truth') || {}).value || '#dc2626';
+        const gtGroup = plot.$vis.append('g').attr('class', 'ground-truth-group');
+        if (plot.clipId) {
+            gtGroup.attr('clip-path', `url(#${plot.clipId})`);
+        }
+
+        for (const e of hsqcEntries) {
+            const cx = plot.xRange(e.h_ppm);
+            const cy = plot.yRange(e.n_ppm);
+            if (!Number.isFinite(cx) || !Number.isFinite(cy)) continue;
+
+            const itemG = gtGroup.append('g').attr('class', 'gt-peak');
+
+            // Small diamond marker at exact (H, N) chemical shift
+            const r = 3.5;
+            itemG.append('path')
+                .attr('d', `M ${cx} ${cy - r} L ${cx + r} ${cy} L ${cx} ${cy + r} L ${cx - r} ${cy} Z`)
+                .attr('fill', color)
+                .attr('fill-opacity', 0.85)
+                .attr('stroke', '#ffffff')
+                .attr('stroke-width', 0.8)
+                .style('pointer-events', 'none');
+
+            itemG.append('text')
+                .attr('x', cx + 5)
+                .attr('y', cy - 4)
+                .attr('fill', color)
+                .style('font-size', '11px')
+                .style('font-weight', '600')
+                .style('font-family', 'Arial, sans-serif')
+                .style('paint-order', 'stroke')
+                .style('stroke', 'rgba(255, 255, 255, 0.92)')
+                .style('stroke-width', '3px')
+                .style('stroke-linejoin', 'round')
+                .style('pointer-events', 'none')
+                .style('user-select', 'none')
+                .text(e.label);
+        }
+    }
+
+    function updateGroundTruthStatusText() {
+        const statusEl = document.getElementById('ground_truth_status');
+        if (!statusEl) return;
+        const entries = assignState.groundTruth || [];
+        if (entries.length === 0) {
+            statusEl.innerText = '';
+            return;
+        }
+        const hnCount = entries.filter(e => Number.isFinite(e.h_ppm) && Number.isFinite(e.n_ppm)).length;
+        const sh = assignState.groundTruthAppliedShift || { H: 0, N: 0 };
+        const hasShift = Math.abs(sh.H) > 1e-6 || Math.abs(sh.N) > 1e-6;
+        const shiftSuffix = hasShift
+            ? ` [Δ1H=${sh.H >= 0 ? '+' : ''}${sh.H.toFixed(4)}, Δ15N=${sh.N >= 0 ? '+' : ''}${sh.N.toFixed(4)}]`
+            : '';
+        statusEl.style.color = hnCount > 0 ? '#0f766e' : '#b45309';
+        statusEl.innerText = `${assignState.groundTruthFileName || 'Ground Truth'}: ${entries.length} residues (${hnCount} with H/N)${shiftSuffix}`;
+    }
+
+    function calibrateGroundTruthAgainstHsqc(options = {}) {
+        const hsqc = assignState.datasets.hsqc;
+        const gtHN = (assignState.groundTruth || []).filter(e => Number.isFinite(e.h_ppm) && Number.isFinite(e.n_ppm));
+        if (!hsqc.peaks || hsqc.peaks.length === 0 || gtHN.length === 0) {
+            return false;
+        }
+
+        const maxDeltaH = Number.isFinite(options.maxDeltaH) ? options.maxDeltaH : (parseFloat((document.getElementById('input_max_delta_h') || {}).value) || 0.5);
+        const maxDeltaN = Number.isFinite(options.maxDeltaN) ? options.maxDeltaN : (parseFloat((document.getElementById('input_max_delta_n') || {}).value) || 3.0);
+
+        const res = global.AssignCalibration.computeHNCalibration(hsqc.peaks, gtHN, {
+            maxDeltaH,
+            maxDeltaN,
+            skipClustering: true
+        });
+        assignState.groundTruthCalibrationResult = res;
+
+        if (res.success) {
+            const cur = assignState.groundTruthAppliedShift || { H: 0, N: 0 };
+            const targetH = cur.H + res.deltaH;
+            const targetN = cur.N + res.deltaN;
+            global.AssignCalibration.applyCalibrationShiftToGroundTruth(
+                assignState.groundTruth, assignState.groundTruthAppliedShift, targetH, targetN
+            );
+            appendAssignLog(
+                `[calib] Ground Truth: matched ${res.matchedCount}/${res.totalStrips} -> ` +
+                `Δ1H=${targetH.toFixed(4)} ppm, Δ15N=${targetN.toFixed(4)} ppm ` +
+                `(RMSD: ${res.rmsdH.toFixed(4)} / ${res.rmsdN.toFixed(4)} ppm)`
+            );
+            updateGroundTruthStatusText();
+            drawGroundTruthLabelsOnHsqc();
+            return true;
+        }
+        appendAssignLog(`[calib-warn] Ground Truth: ${res.reason}`);
+        return false;
+    }
+
+    async function loadGroundTruthFile(file, options = {}) {
+        if (!file) return;
+        try {
+            const text = await file.text();
+            const parsed = parseGroundTruthAssignmentText(text);
+            if (parsed.entries.length === 0) {
+                throw new Error('No valid assignment rows found. Expected columns: Index, AA, H, N, ...');
+            }
+            assignState.groundTruth = parsed.entries;
+            assignState.groundTruthFileName = file.name;
+            assignState.groundTruthAppliedShift = { H: 0, N: 0 };
+            assignState.groundTruthCalibrationResult = null;
+
+            updateGroundTruthStatusText();
+            appendAssignLog(`[gt] Loaded ${parsed.entries.length} residues (${parsed.hsqcCount} HSQC H/N peaks) from ${file.name}`);
+
+            let calibratedGt = false;
+            if (!options.skipAutoCalibrate && parsed.hsqcCount > 0 && assignState.datasets.hsqc.peaks.length > 0) {
+                calibratedGt = calibrateGroundTruthAgainstHsqc();
+                if (calibratedGt) {
+                    const statusEl = document.getElementById('calibration_status_msg');
+                    if (statusEl) {
+                        const sh = assignState.groundTruthAppliedShift;
+                        statusEl.style.color = '#15803d';
+                        statusEl.innerText = `Automatically calibrated Ground Truth (${sh.H >= 0 ? '+' : ''}${sh.H.toFixed(4)} 1H, ${sh.N >= 0 ? '+' : ''}${sh.N.toFixed(4)} 15N ppm) with respect to 2D HSQC.`;
+                    }
+                }
+            }
+
+            if (!options.suppressToast) {
+                const msg = calibratedGt
+                    ? `Loaded & calibrated ground truth (${parsed.hsqcCount} HSQC labels from ${file.name})`
+                    : `Loaded ground truth (${parsed.hsqcCount} HSQC labels from ${file.name})`;
+                setWasmMessage(msg, 4000);
+            }
+
+            updateControlsAvailability();
+            refreshCalibrationSummaryTable();
+            drawGroundTruthLabelsOnHsqc();
+        } catch (err) {
+            appendAssignLog(`[gt-error] ${file.name}: ${err.message}`);
+            if (!options.suppressAlerts) {
+                alert(`Failed to load ground truth file ${file.name}: ${err.message}`);
+            }
+        }
     }
 
     // -------------------------------------------------------------------------
@@ -1197,7 +1485,7 @@ var mathTool = new ldwmath();
         const bufFloat = Float32Concat(header, raw.raw_data);
         const bufUint8 = new Uint8Array(bufFloat.buffer);
 
-        const mul = parseFloat((document.getElementById('contour_start_multiplier') || {}).value) || 6.0;
+        const mul = getContourParams('2d').mul;
         const noise = Math.max(raw.noise_level || 1e-6, 1e-12);
         const scale = mul;
         const scale2 = 0.6 * scale;
@@ -1574,7 +1862,7 @@ var mathTool = new ldwmath();
 
         const s0 = ds.planes[0];
         const noise = Math.max(s0.noise_level || 1e-6, 1e-12);
-        const mul = parseFloat((document.getElementById('contour_start_multiplier') || {}).value) || 6.0;
+        const mul = getContourParams('3d').mul;
         const scale1 = Math.max(5.5, mul);
         const scale2 = Math.max(3.0, mul * 0.5);
         const cutoff = parseFloat((document.getElementById('input_assign_peak_cutoff') || {}).value) || 0.4;
@@ -1724,17 +2012,29 @@ var mathTool = new ldwmath();
         }
 
         if (calibratedCount > 0) {
-            if (statusEl) {
-                statusEl.style.color = '#15803d';
-                statusEl.innerText = `Automatically calibrated ${calibratedCount} 3D spectrum/spectra (1H and 15N) with respect to 2D HSQC.`;
-            }
             if (active3dTouched && assignState.plot3d) {
                 requestActive3dContours();
                 draw3dPeakSymbols();
             }
+        }
+
+        const calibratedGt = calibrateGroundTruthAgainstHsqc({ maxDeltaH, maxDeltaN });
+
+        if (calibratedCount > 0 || calibratedGt) {
+            if (statusEl) {
+                statusEl.style.color = '#15803d';
+                if (calibratedCount > 0 && calibratedGt) {
+                    statusEl.innerText = `Automatically calibrated ${calibratedCount} 3D spectrum/spectra and Ground Truth (1H and 15N) with respect to 2D HSQC.`;
+                } else if (calibratedCount > 0) {
+                    statusEl.innerText = `Automatically calibrated ${calibratedCount} 3D spectrum/spectra (1H and 15N) with respect to 2D HSQC.`;
+                } else {
+                    const sh = assignState.groundTruthAppliedShift;
+                    statusEl.innerText = `Automatically calibrated Ground Truth (${sh.H >= 0 ? '+' : ''}${sh.H.toFixed(4)} 1H, ${sh.N >= 0 ? '+' : ''}${sh.N.toFixed(4)} 15N ppm) with respect to 2D HSQC.`;
+                }
+            }
         } else if (manualTrigger && statusEl) {
             statusEl.style.color = '#b45309';
-            statusEl.innerText = 'No 3D spectra with peak lists could be calibrated yet.';
+            statusEl.innerText = 'No 3D spectra or Ground Truth with peak lists could be calibrated yet.';
         }
 
         refreshCalibrationSummaryTable();
@@ -1743,6 +2043,23 @@ var mathTool = new ldwmath();
     }
 
     function applyManualCalibration(slotKey) {
+        if (slotKey === 'gt') {
+            if (!assignState.groundTruth || assignState.groundTruth.length === 0) return;
+            const inpH = document.getElementById('manual_dh_gt');
+            const inpN = document.getElementById('manual_dn_gt');
+            const targetH = inpH ? parseFloat(inpH.value) : assignState.groundTruthAppliedShift.H;
+            const targetN = inpN ? parseFloat(inpN.value) : assignState.groundTruthAppliedShift.N;
+            if (!Number.isFinite(targetH) || !Number.isFinite(targetN)) return;
+
+            global.AssignCalibration.applyCalibrationShiftToGroundTruth(
+                assignState.groundTruth, assignState.groundTruthAppliedShift, targetH, targetN
+            );
+            appendAssignLog(`[calib] Ground Truth manual shift: Δ1H=${targetH.toFixed(4)} ppm, Δ15N=${targetN.toFixed(4)} ppm`);
+            updateGroundTruthStatusText();
+            drawGroundTruthLabelsOnHsqc();
+            refreshCalibrationSummaryTable();
+            return;
+        }
         const ds = assignState.datasets[slotKey];
         if (!ds || (!ds.loaded && (!ds.peaks || ds.peaks.length === 0))) return;
         const inpH = document.getElementById(`manual_dh_${slotKey}`);
@@ -1776,6 +2093,18 @@ var mathTool = new ldwmath();
     }
 
     function resetCalibrationShift(slotKey) {
+        if (slotKey === 'gt') {
+            if (!assignState.groundTruth || assignState.groundTruth.length === 0) return;
+            global.AssignCalibration.applyCalibrationShiftToGroundTruth(
+                assignState.groundTruth, assignState.groundTruthAppliedShift, 0, 0
+            );
+            assignState.groundTruthCalibrationResult = null;
+            appendAssignLog('[calib] Ground Truth shift reset to 0.0000 / 0.0000 ppm');
+            updateGroundTruthStatusText();
+            drawGroundTruthLabelsOnHsqc();
+            refreshCalibrationSummaryTable();
+            return;
+        }
         const ds = assignState.datasets[slotKey];
         if (!ds || (!ds.loaded && (!ds.peaks || ds.peaks.length === 0))) return;
         const applied = global.AssignCalibration.applyCalibrationShiftTo3D(ds, 0, 0);
@@ -1854,6 +2183,38 @@ var mathTool = new ldwmath();
             `;
             tbody.appendChild(tr);
         }
+
+        const gtList = assignState.groundTruth || [];
+        const hasGt = gtList.length > 0;
+        const gtHNCount = gtList.filter(e => Number.isFinite(e.h_ppm) && Number.isFinite(e.n_ppm)).length;
+        const gtShift = assignState.groundTruthAppliedShift || { H: 0, N: 0 };
+        const gtCal = assignState.groundTruthCalibrationResult;
+        const canManualGt = hasGt && gtHNCount > 0;
+        const gtMatchText = gtCal
+            ? (gtCal.success ? `${gtCal.matchedCount}/${gtCal.totalStrips}` : gtCal.reason)
+            : '-';
+        const gtRmsdText = (gtCal && gtCal.success)
+            ? `${gtCal.rmsdH.toFixed(4)} / ${gtCal.rmsdN.toFixed(4)}`
+            : '-';
+        const gtTr = document.createElement('tr');
+        gtTr.innerHTML = `
+            <td style="font-weight:bold; text-align:left;">Ground Truth</td>
+            <td>${hasGt ? (assignState.groundTruthFileName || 'H / N table') : '-'}</td>
+            <td>${hasGt ? `${gtHNCount} / ${gtList.length}` : '-'}</td>
+            <td>${gtMatchText}</td>
+            <td style="font-family:Consolas, monospace;">${canManualGt ? gtShift.H.toFixed(4) : '-'}</td>
+            <td style="font-family:Consolas, monospace;">${canManualGt ? gtShift.N.toFixed(4) : '-'}</td>
+            <td style="font-family:Consolas, monospace;">${gtRmsdText}</td>
+            <td>
+                <div style="display:inline-flex; gap:4px; align-items:center;">
+                    <input type="number" id="manual_dh_gt" value="${gtShift.H.toFixed(4)}" step="0.005" style="width:65px; font-size:12px;" ${canManualGt ? '' : 'disabled'} title="Total Δ1H (ppm)">
+                    <input type="number" id="manual_dn_gt" value="${gtShift.N.toFixed(4)}" step="0.05" style="width:65px; font-size:12px;" ${canManualGt ? '' : 'disabled'} title="Total Δ15N (ppm)">
+                    <button type="button" onclick="applyManualCalibration('gt')" style="font-size:11px; padding:2px 6px;" ${canManualGt ? '' : 'disabled'}>Set</button>
+                    <button type="button" onclick="resetCalibrationShift('gt')" style="font-size:11px; padding:2px 6px;" ${canManualGt ? '' : 'disabled'}>Reset</button>
+                </div>
+            </td>
+        `;
+        tbody.appendChild(gtTr);
     }
 
     // -------------------------------------------------------------------------
@@ -2100,6 +2461,17 @@ var mathTool = new ldwmath();
         const rawStem = rawName.slice(0, dotIdx);
         const normStem = rawStem.replace(/[()]/g, '');
 
+        if ((ext === 'txt' || ext === 'tsv' || ext === 'csv') &&
+            !/peaks?/.test(normStem) &&
+            /^(ground[-_]?truth|gt|assignments?)([-_].*)?$/.test(normStem)) {
+            return {
+                slotKey: 'ground_truth',
+                role: 'ground_truth',
+                priority: /^(ground[-_]?truth|assignments?)$/.test(normStem) ? 0 : 1,
+                file
+            };
+        }
+
         // Match longest keys first so hncaco/hncoca take priority over hnca/hnco
         const slotMatchRe = /^(hncoca|hncaco|hsqc|hnca|hnco)(?:$|[-_].*)/;
         let match = normStem.match(slotMatchRe);
@@ -2171,10 +2543,17 @@ var mathTool = new ldwmath();
         for (const def of SLOT_DEFS) {
             plan[def.key] = { spectrum: null, planes: [], peaks: null };
         }
+        let groundTruthMatch = null;
 
         for (const file of files) {
             const m = matchFolderFileToSlot(file);
             if (!m) continue;
+            if (m.role === 'ground_truth') {
+                if (!groundTruthMatch || m.priority < groundTruthMatch.priority) {
+                    groundTruthMatch = m;
+                }
+                continue;
+            }
             const slotPlan = plan[m.slotKey];
             if (m.role === 'peaks') {
                 if (!slotPlan.peaks || m.priority < slotPlan.peaks.priority) {
@@ -2224,13 +2603,19 @@ var mathTool = new ldwmath();
             }
         }
 
-        if (loadedPeaksLabels.length > 0) {
+        let loadedGtCount = 0;
+        if (groundTruthMatch) {
+            await loadGroundTruthFile(groundTruthMatch.file, { skipAutoCalibrate: true, suppressAlerts: true, suppressToast: true });
+            loadedGtCount = assignState.groundTruth.length;
+        }
+
+        if (assignState.datasets.hsqc.peaks.length > 0 && (loadedPeaksLabels.length > 0 || loadedGtCount > 0)) {
             run_auto_calibration_all(false);
         }
 
-        const totalMatched = loadedSpectraLabels.length + loadedPeaksLabels.length;
+        const totalMatched = loadedSpectraLabels.length + loadedPeaksLabels.length + (loadedGtCount > 0 ? 1 : 0);
         const summary = totalMatched > 0
-            ? `Loaded ${loadedSpectraLabels.length} spectra, ${loadedPeaksLabels.length} peak list(s).`
+            ? `Loaded ${loadedSpectraLabels.length} spectra, ${loadedPeaksLabels.length} peak list(s)${loadedGtCount > 0 ? `, ground truth (${loadedGtCount} residues)` : ''}.`
             : 'No matching spectrum or peak files found (expected e.g. hsqc.ft2, hsqc_peaks.txt, hnca.ft3, hnca_peaks.txt).';
 
         if (statusEl) {
@@ -2286,28 +2671,31 @@ var mathTool = new ldwmath();
         save_slot_peaks(key);
     }
 
-    function update_all_contour_levels_assign() {
+    function update_2d_contour_levels_assign() {
         const hPos = (document.getElementById('color_hsqc_pos') || {}).value || '#ff8c00';
         const hNeg = (document.getElementById('color_hsqc_neg') || {}).value || '#ff00ff';
-        const pPos = (document.getElementById('color_3d_pos') || {}).value || '#0000ff';
-        const pNeg = (document.getElementById('color_3d_neg') || {}).value || '#00cc44';
 
         const hsqc = assignState.datasets.hsqc;
         if (hsqc.loaded && hsqc.specHN) {
             hsqc.specHN.spectrum_color = hPos;
             hsqc.specHN.spectrum_color_negative = hNeg;
-            hsqc.specHN.levels = calculateLevels(hsqc.specHN.noise_level);
-            hsqc.specHN.negative_levels = calculateNegativeLevels(hsqc.specHN.noise_level);
+            hsqc.specHN.levels = calculateLevels(hsqc.specHN.noise_level, '2d');
+            hsqc.specHN.negative_levels = calculateNegativeLevels(hsqc.specHN.noise_level, '2d');
             hsqc.specHN.cached_contour_pos = null;
             hsqc.specHN.cached_contour_neg = null;
             requestHsqcContours();
         }
+    }
+
+    function update_3d_contour_levels_assign() {
+        const pPos = (document.getElementById('color_3d_pos') || {}).value || '#0000ff';
+        const pNeg = (document.getElementById('color_3d_neg') || {}).value || '#00cc44';
 
         for (const key of SLOT_KEYS_3D) {
             const ds = assignState.datasets[key];
             if (!ds.loaded || ds.planes.length === 0) continue;
-            const levels = calculateLevels(ds.planes[0].noise_level);
-            const negLevels = calculateNegativeLevels(ds.planes[0].noise_level);
+            const levels = calculateLevels(ds.planes[0].noise_level, '3d');
+            const negLevels = calculateNegativeLevels(ds.planes[0].noise_level, '3d');
             for (const p of ds.planes) {
                 p.spectrum_color = pPos;
                 p.spectrum_color_negative = pNeg;
@@ -2325,13 +2713,18 @@ var mathTool = new ldwmath();
             if (ds.maxProjPlane2D) {
                 ds.maxProjPlane2D.spectrum_color = pPos;
                 ds.maxProjPlane2D.spectrum_color_negative = pNeg;
-                ds.maxProjPlane2D.levels = calculateLevels(ds.maxProjPlane2D.noise_level);
-                ds.maxProjPlane2D.negative_levels = calculateNegativeLevels(ds.maxProjPlane2D.noise_level);
+                ds.maxProjPlane2D.levels = calculateLevels(ds.maxProjPlane2D.noise_level, '3d');
+                ds.maxProjPlane2D.negative_levels = calculateNegativeLevels(ds.maxProjPlane2D.noise_level, '3d');
                 ds.maxProjPlane2D.cached_contour_pos = null;
                 ds.maxProjPlane2D.cached_contour_neg = null;
             }
         }
         requestActive3dContours();
+    }
+
+    function update_all_contour_levels_assign() {
+        update_2d_contour_levels_assign();
+        update_3d_contour_levels_assign();
     }
 
     function reset_all_zoom_assign() {
@@ -2367,6 +2760,17 @@ var mathTool = new ldwmath();
     function redraw_all_peak_symbols_assign() {
         drawHsqcPeakSymbols();
         draw3dPeakSymbols();
+    }
+
+    function toggle_ground_truth_labels() {
+        assignState.showGroundTruth = !assignState.showGroundTruth;
+        const btn = document.getElementById('btn_toggle_ground_truth');
+        if (btn) btn.innerText = assignState.showGroundTruth ? 'Hide Ground Truth' : 'Show Ground Truth';
+        drawGroundTruthLabelsOnHsqc();
+    }
+
+    function redraw_ground_truth_labels() {
+        drawGroundTruthLabelsOnHsqc();
     }
 
     function toggle_peak_window_visibility() {
@@ -2470,6 +2874,16 @@ var mathTool = new ldwmath();
             folderInput.addEventListener('change', e => {
                 if (e.target.files && e.target.files.length > 0) {
                     handleStep1FolderFiles(e.target.files);
+                    e.target.value = '';
+                }
+            });
+        }
+
+        const gtInput = document.getElementById('file_ground_truth');
+        if (gtInput) {
+            gtInput.addEventListener('change', e => {
+                if (e.target.files && e.target.files.length > 0) {
+                    loadGroundTruthFile(e.target.files[0]);
                     e.target.value = '';
                 }
             });
@@ -2585,12 +2999,18 @@ var mathTool = new ldwmath();
     global.select_active_3d_slot = select_active_3d_slot;
     global.toggle_3d_max_projection = toggle_3d_max_projection;
     global.refresh_3d_plane_view = render3dPlanePlot;
+    global.update_2d_contour_levels_assign = update_2d_contour_levels_assign;
+    global.update_3d_contour_levels_assign = update_3d_contour_levels_assign;
     global.update_all_contour_levels_assign = update_all_contour_levels_assign;
     global.reset_all_zoom_assign = reset_all_zoom_assign;
     global.pop_zoom_assign = pop_zoom_assign;
     global.toggle_peak_symbols_2d = toggle_peak_symbols_2d;
     global.toggle_peak_symbols_3d = toggle_peak_symbols_3d;
     global.redraw_all_peak_symbols_assign = redraw_all_peak_symbols_assign;
+    global.parseGroundTruthAssignmentText = parseGroundTruthAssignmentText;
+    global.loadGroundTruthFile = loadGroundTruthFile;
+    global.toggle_ground_truth_labels = toggle_ground_truth_labels;
+    global.redraw_ground_truth_labels = redraw_ground_truth_labels;
     global.update_peaks_table_assign = update_peaks_table_assign;
     global.download_active_peaks_list = download_active_peaks_list;
     global.save_slot_peaks = save_slot_peaks;
