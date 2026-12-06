@@ -739,7 +739,7 @@
      * @returns {{ incH: number, incN: number }}
      */
     function applyCalibrationShiftTo3D(dataset3d, targetDeltaH, targetDeltaN) {
-        if (!dataset3d || !dataset3d.planes || dataset3d.planes.length === 0 || !dataset3d.dimMap) {
+        if (!dataset3d) {
             return { incH: 0, incN: 0 };
         }
         if (!dataset3d.appliedShift) {
@@ -749,28 +749,30 @@
         const incH = targetDeltaH - dataset3d.appliedShift.H;
         const incN = targetDeltaN - dataset3d.appliedShift.N;
 
-        if (incH !== 0) {
-            shiftPlanesAxis(dataset3d.planes, dataset3d.dimMap.H, incH);
-        }
-        if (incN !== 0) {
-            shiftPlanesAxis(dataset3d.planes, dataset3d.dimMap.N, incN);
+        if (dataset3d.planes && dataset3d.planes.length > 0 && dataset3d.dimMap) {
+            if (incH !== 0) {
+                shiftPlanesAxis(dataset3d.planes, dataset3d.dimMap.H, incH);
+            }
+            if (incN !== 0) {
+                shiftPlanesAxis(dataset3d.planes, dataset3d.dimMap.N, incN);
+            }
         }
 
         if (Array.isArray(dataset3d.peaks)) {
-            const hAxis = dataset3d.dimMap.H;
-            const nAxis = dataset3d.dimMap.N;
+            const hAxis = dataset3d.dimMap ? dataset3d.dimMap.H : 'x';
+            const nAxis = dataset3d.dimMap ? dataset3d.dimMap.N : 'y';
             for (const p of dataset3d.peaks) {
                 if (incH !== 0) {
                     p.h_ppm += incH;
-                    if (hAxis === 'x') p.x_ppm += incH;
-                    else if (hAxis === 'y') p.y_ppm += incH;
-                    else p.z_ppm += incH;
+                    if (hAxis === 'x' && Number.isFinite(p.x_ppm)) p.x_ppm += incH;
+                    else if (hAxis === 'y' && Number.isFinite(p.y_ppm)) p.y_ppm += incH;
+                    else if (hAxis === 'z' && Number.isFinite(p.z_ppm)) p.z_ppm += incH;
                 }
                 if (incN !== 0) {
                     p.n_ppm += incN;
-                    if (nAxis === 'x') p.x_ppm += incN;
-                    else if (nAxis === 'y') p.y_ppm += incN;
-                    else p.z_ppm += incN;
+                    if (nAxis === 'x' && Number.isFinite(p.x_ppm)) p.x_ppm += incN;
+                    else if (nAxis === 'y' && Number.isFinite(p.y_ppm)) p.y_ppm += incN;
+                    else if (nAxis === 'z' && Number.isFinite(p.z_ppm)) p.z_ppm += incN;
                 }
             }
         }

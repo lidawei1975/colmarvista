@@ -220,20 +220,22 @@
             </div>
         </div>
 
-        <!-- Floating Processing Log -->
+        <!-- Floating Processing Log (auto-opens during deconvolution to show progress) -->
         <div id="log_area_assign" class="floating-window"
-            style="top: 60px; left: 20px; width: 460px; height: 240px; z-index: 9999; min-width: 240px; min-height: 110px;">
+            style="top: 60px; left: 20px; width: 480px; height: 260px; z-index: 9999; min-width: 240px; min-height: 40px;">
             <div id="log_area_assign_header"
                 style="display:flex; align-items:center; justify-content:space-between; margin-bottom: 5px; cursor: move; user-select: none;">
-                <strong onclick="toggle_assign_log_minimize()">Assign Processing Log</strong>
+                <strong onclick="toggle_assign_log_minimize()" style="cursor: pointer;">Spectral Deconvolution Progress Log</strong>
                 <div style="flex-shrink: 0;">
                     <button type="button" onclick="clear_assign_log()" style="font-size: 11px; padding: 2px 6px;">Clear</button>
                     <button type="button" onclick="toggle_assign_log_minimize()" id="btn_minimize_log_assign"
-                        style="font-size: 11px; padding: 2px 6px; margin-left: 4px;">—</button>
+                        style="font-size: 11px; padding: 2px 6px; margin-left: 4px;" title="Minimize/Restore">—</button>
+                    <button type="button" onclick="close_assign_log()"
+                        style="font-size: 11px; padding: 2px 6px; margin-left: 4px;" title="Hide log">×</button>
                 </div>
             </div>
-            <textarea id="log"
-                style="width:100%; height: calc(100% - 30px); font-family: Consolas, 'Courier New', monospace; font-size: 12px; border: 1px solid #eee; border-radius: 4px; resize: none; box-sizing: border-box;"></textarea>
+            <textarea id="log" readonly
+                style="width:100%; height: calc(100% - 30px); font-family: Consolas, 'Courier New', monospace; font-size: 12px; border: 1px solid #eee; border-radius: 4px; resize: none; box-sizing: border-box; background: #fafafa;"></textarea>
         </div>
 
         <!-- Floating Peak List Window -->
@@ -256,7 +258,7 @@
                     <option value="hnca">3D HNCA</option>
                     <option value="hncoca">3D HN(CO)CA</option>
                     <option value="hnco">3D HNCO</option>
-                    <option value="hncacb">3D HNCACB</option>
+                    <option value="hncaco">3D HNCACO</option>
                 </select>
                 <input type="text" id="peak_search_text_assign" placeholder="Search ppm / index..."
                     onkeydown="if(event.key==='Enter') update_peaks_table_assign();"
@@ -271,7 +273,20 @@
         <!-- Step 1: 5 Spectrum Upload Buttons -->
         <div class="assign-container">
             <div class="assign-card" id="step1_upload_card">
-                <h2>Step 1: Read NMR Spectra (2D HSQC &amp; 3D Triple-Resonance)</h2>
+                <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; border-bottom: 1px solid #e2e8f0; padding-bottom: 8px; margin-bottom: 12px;">
+                    <h2 style="margin: 0; border-bottom: none; padding-bottom: 0;">Step 1: Read NMR Spectra (2D HSQC &amp; 3D Triple-Resonance)</h2>
+                    <button type="button" class="btn-accent" id="btn_load_folder_step1" onclick="document.getElementById('folder_step1').click()">
+                        Select Folder (Auto-Load)
+                    </button>
+                </div>
+                <input type="file" id="folder_step1" webkitdirectory directory multiple style="display: none;">
+                <div id="step1_folder_picker"
+                    onclick="document.getElementById('folder_step1').click()"
+                    style="border: 2px dashed #60a5fa; border-radius: 8px; background: #eff6ff; padding: 10px 14px; margin-bottom: 12px; cursor: pointer; text-align: center; font-size: 13px; color: #1e3a8a;">
+                    <strong>Click here to select a folder</strong> (or drag &amp; drop a folder) to auto-match spectra &amp; peaks
+                    <span style="color: #475569;">(e.g., <code>hsqc.ft2</code>, <code>hsqc_peaks.txt</code>, <code>hnca.ft3</code>, <code>hnca_peaks.txt</code>, <code>hncoca.ft3</code>, <code>hnco.ft3</code>, <code>hncaco.ft3</code>)</span>
+                    <div id="step1_folder_status" style="margin-top: 4px; font-size: 12px; font-weight: bold; color: #0f766e;"></div>
+                </div>
                 <div class="slot-grid">
                     <!-- HSQC -->
                     <div class="slot-box" id="slot_hsqc" data-slot="hsqc">
@@ -281,9 +296,12 @@
                         </div>
                         <div class="slot-meta" id="meta_hsqc">Accepts .ft2, .ucsf, or Topspin .txt (drag &amp; drop supported)</div>
                         <input type="file" id="file_hsqc" accept=".ft2,.ucsf,.txt" style="display: none;">
+                        <input type="file" id="peak_file_hsqc" accept=".txt,.tab,.list" style="display: none;">
                         <div class="slot-actions">
                             <button type="button" class="btn-primary" id="btn_load_hsqc" onclick="document.getElementById('file_hsqc').click()">Read HSQC</button>
                             <button type="button" class="btn-secondary" id="btn_deconv_hsqc" onclick="deconvolve_slot('hsqc')" disabled>Deconvolve 2D</button>
+                            <button type="button" class="btn-secondary" id="btn_save_peaks_hsqc" onclick="save_slot_peaks('hsqc')" disabled>Save Peaks</button>
+                            <button type="button" class="btn-secondary" id="btn_load_peaks_hsqc" onclick="document.getElementById('peak_file_hsqc').click()">Load Peaks</button>
                         </div>
                     </div>
 
@@ -295,9 +313,12 @@
                         </div>
                         <div class="slot-meta" id="meta_hnca">Accepts .ft3, .ucsf, or multiple .ft2 planes</div>
                         <input type="file" id="file_hnca" accept=".ft3,.ucsf,.ft2" multiple style="display: none;">
+                        <input type="file" id="peak_file_hnca" accept=".txt,.tab,.list" style="display: none;">
                         <div class="slot-actions">
                             <button type="button" class="btn-primary" id="btn_load_hnca" onclick="document.getElementById('file_hnca').click()">Read HNCA</button>
                             <button type="button" class="btn-secondary" id="btn_deconv_hnca" onclick="deconvolve_slot('hnca')" disabled>Deconvolve 3D</button>
+                            <button type="button" class="btn-secondary" id="btn_save_peaks_hnca" onclick="save_slot_peaks('hnca')" disabled>Save Peaks</button>
+                            <button type="button" class="btn-secondary" id="btn_load_peaks_hnca" onclick="document.getElementById('peak_file_hnca').click()">Load Peaks</button>
                         </div>
                     </div>
 
@@ -309,9 +330,12 @@
                         </div>
                         <div class="slot-meta" id="meta_hncoca">Accepts .ft3, .ucsf, or multiple .ft2 planes</div>
                         <input type="file" id="file_hncoca" accept=".ft3,.ucsf,.ft2" multiple style="display: none;">
+                        <input type="file" id="peak_file_hncoca" accept=".txt,.tab,.list" style="display: none;">
                         <div class="slot-actions">
                             <button type="button" class="btn-primary" id="btn_load_hncoca" onclick="document.getElementById('file_hncoca').click()">Read HNCOCA</button>
                             <button type="button" class="btn-secondary" id="btn_deconv_hncoca" onclick="deconvolve_slot('hncoca')" disabled>Deconvolve 3D</button>
+                            <button type="button" class="btn-secondary" id="btn_save_peaks_hncoca" onclick="save_slot_peaks('hncoca')" disabled>Save Peaks</button>
+                            <button type="button" class="btn-secondary" id="btn_load_peaks_hncoca" onclick="document.getElementById('peak_file_hncoca').click()">Load Peaks</button>
                         </div>
                     </div>
 
@@ -323,23 +347,29 @@
                         </div>
                         <div class="slot-meta" id="meta_hnco">Accepts .ft3, .ucsf, or multiple .ft2 planes</div>
                         <input type="file" id="file_hnco" accept=".ft3,.ucsf,.ft2" multiple style="display: none;">
+                        <input type="file" id="peak_file_hnco" accept=".txt,.tab,.list" style="display: none;">
                         <div class="slot-actions">
                             <button type="button" class="btn-primary" id="btn_load_hnco" onclick="document.getElementById('file_hnco').click()">Read HNCO</button>
                             <button type="button" class="btn-secondary" id="btn_deconv_hnco" onclick="deconvolve_slot('hnco')" disabled>Deconvolve 3D</button>
+                            <button type="button" class="btn-secondary" id="btn_save_peaks_hnco" onclick="save_slot_peaks('hnco')" disabled>Save Peaks</button>
+                            <button type="button" class="btn-secondary" id="btn_load_peaks_hnco" onclick="document.getElementById('peak_file_hnco').click()">Load Peaks</button>
                         </div>
                     </div>
 
-                    <!-- HNCACB -->
-                    <div class="slot-box" id="slot_hncacb" data-slot="hncacb">
+                    <!-- HNCACO -->
+                    <div class="slot-box" id="slot_hncaco" data-slot="hncaco">
                         <div class="slot-header">
-                            <span class="slot-title">5. 3D HNCACB</span>
-                            <span class="slot-badge" id="badge_hncacb">Empty</span>
+                            <span class="slot-title">5. 3D HN(CA)CO</span>
+                            <span class="slot-badge" id="badge_hncaco">Empty</span>
                         </div>
-                        <div class="slot-meta" id="meta_hncacb">Accepts .ft3, .ucsf, or multiple .ft2 planes</div>
-                        <input type="file" id="file_hncacb" accept=".ft3,.ucsf,.ft2" multiple style="display: none;">
+                        <div class="slot-meta" id="meta_hncaco">Accepts .ft3, .ucsf, or multiple .ft2 planes</div>
+                        <input type="file" id="file_hncaco" accept=".ft3,.ucsf,.ft2" multiple style="display: none;">
+                        <input type="file" id="peak_file_hncaco" accept=".txt,.tab,.list" style="display: none;">
                         <div class="slot-actions">
-                            <button type="button" class="btn-primary" id="btn_load_hncacb" onclick="document.getElementById('file_hncacb').click()">Read HNCACB</button>
-                            <button type="button" class="btn-secondary" id="btn_deconv_hncacb" onclick="deconvolve_slot('hncacb')" disabled>Deconvolve 3D</button>
+                            <button type="button" class="btn-primary" id="btn_load_hncaco" onclick="document.getElementById('file_hncaco').click()">Read HNCACO</button>
+                            <button type="button" class="btn-secondary" id="btn_deconv_hncaco" onclick="deconvolve_slot('hncaco')" disabled>Deconvolve 3D</button>
+                            <button type="button" class="btn-secondary" id="btn_save_peaks_hncaco" onclick="save_slot_peaks('hncaco')" disabled>Save Peaks</button>
+                            <button type="button" class="btn-secondary" id="btn_load_peaks_hncaco" onclick="document.getElementById('peak_file_hncaco').click()">Load Peaks</button>
                         </div>
                     </div>
                 </div>
@@ -454,7 +484,7 @@
                             <button type="button" class="tab-3d-btn" data-slot="hnca" onclick="select_active_3d_slot('hnca')" disabled>HNCA</button>
                             <button type="button" class="tab-3d-btn" data-slot="hncoca" onclick="select_active_3d_slot('hncoca')" disabled>HN(CO)CA</button>
                             <button type="button" class="tab-3d-btn" data-slot="hnco" onclick="select_active_3d_slot('hnco')" disabled>HNCO</button>
-                            <button type="button" class="tab-3d-btn" data-slot="hncacb" onclick="select_active_3d_slot('hncacb')" disabled>HNCACB</button>
+                            <button type="button" class="tab-3d-btn" data-slot="hncaco" onclick="select_active_3d_slot('hncaco')" disabled>HN(CA)CO</button>
                         </div>
                         <div id="slice_control_3d_assign" style="margin-bottom: 6px; font-size: 12px; text-align: center;">
                             <label for="slice_slider_3d" style="font-weight: bold;">3rd Dim (<sup>13</sup>C) Plane:</label>
