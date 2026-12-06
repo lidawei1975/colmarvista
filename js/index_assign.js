@@ -2943,8 +2943,16 @@ var mathTool = new ldwmath();
                 peak3dTrace.peakC = best3dPeak.c_ppm;
             }
         }
-        if (!hsqcTrace && !peak3dTrace) return null;
-        return { hsqcTrace, peak3dTrace };
+        let reconHsqcTrace = null;
+        let reconPeak3dTrace = null;
+        if (Array.isArray(ds.peaks) && ds.peaks.length > 0 && typeof cal.extractReconstructed1DTraceCAtHN === 'function') {
+            reconHsqcTrace = cal.extractReconstructed1DTraceCAtHN(ds.planes, ds.dimMap, ds.peaks, target.hsqcH, target.hsqcN);
+            if (best3dPeak) {
+                reconPeak3dTrace = cal.extractReconstructed1DTraceCAtHN(ds.planes, ds.dimMap, ds.peaks, best3dPeak.h_ppm, best3dPeak.n_ppm);
+            }
+        }
+        if (!hsqcTrace && !peak3dTrace && !reconHsqcTrace && !reconPeak3dTrace) return null;
+        return { hsqcTrace, peak3dTrace, reconHsqcTrace, reconPeak3dTrace };
     }
 
     function estimateRobustTraceNoise(residues, key, fallbackNoise) {
@@ -3004,6 +3012,8 @@ var mathTool = new ldwmath();
                 if (r[k]) {
                     if (r[k].hsqcTrace) r[k].hsqcTrace.noise = noise;
                     if (r[k].peak3dTrace) r[k].peak3dTrace.noise = noise;
+                    if (r[k].reconHsqcTrace) r[k].reconHsqcTrace.noise = noise;
+                    if (r[k].reconPeak3dTrace) r[k].reconPeak3dTrace.noise = noise;
                 }
             }
         }
@@ -3047,33 +3057,36 @@ var mathTool = new ldwmath();
         { key: 'hnco', name: 'HNCO', shortTag: 'CO', color: '#059669' }
     ];
 
-    function buildStripCurves(item, useSnr, specsArg) {
+    function buildStripCurves(item, useSnr, specsArg, useRecon = false) {
         const curves = [];
         const specs = specsArg || CA_STRIP_SPECS;
 
         for (const sp of specs) {
             const pack = item[sp.key];
             if (!pack) continue;
-            if (pack.hsqcTrace) {
+            const hsqcTr = useRecon ? pack.reconHsqcTrace : pack.hsqcTrace;
+            const peak3dTr = useRecon ? pack.reconPeak3dTrace : pack.peak3dTrace;
+            const kindTag = useRecon ? 'Recon ' : '';
+            if (hsqcTr) {
                 curves.push({
-                    label: `${sp.name} @ HSQC/GT`,
+                    label: `${kindTag}${sp.name} @ HSQC/GT`,
                     color: sp.color,
                     dashed: true,
                     opacity: 0.72,
                     strokeWidth: 1.3,
-                    noise: pack.hsqcTrace.noise || 1,
-                    points: getScaledTracePoints(pack.hsqcTrace, useSnr)
+                    noise: hsqcTr.noise || 1,
+                    points: getScaledTracePoints(hsqcTr, useSnr)
                 });
             }
-            if (pack.peak3dTrace) {
+            if (peak3dTr) {
                 curves.push({
-                    label: `${sp.name} @ Best 3D`,
+                    label: `${kindTag}${sp.name} @ Best 3D`,
                     color: sp.color,
                     dashed: false,
                     opacity: 0.98,
                     strokeWidth: 1.8,
-                    noise: pack.peak3dTrace.noise || 1,
-                    points: getScaledTracePoints(pack.peak3dTrace, useSnr)
+                    noise: peak3dTr.noise || 1,
+                    points: getScaledTracePoints(peak3dTr, useSnr)
                 });
             }
         }
@@ -3284,34 +3297,12 @@ var mathTool = new ldwmath();
         }
     }
 
-    function renderStripListPanel(cfg) {
-        const av = assignState.assignmentView;
-        const cardEl = document.getElementById(cfg.cardId);
-        const container = document.getElementById(cfg.listId);
+    function renderStripRow(container, visibleItems, svgPrefix, yDomain, cfg, useRecon) {
         if (!container) return;
-
-        const hasPanelSpectra = cfg.specs.some(sp => assignState.datasets[sp.key] && assignState.datasets[sp.key].loaded);
-        if (cardEl) {
-            cardEl.style.display = (av.visible && hasPanelSpectra) ? 'block' : 'none';
-        }
-        if (!av.visible || !hasPanelSpectra) {
-            container.replaceChildren();
-            return;
-        }
-
-        const total = av.residues.length;
-        const windowSize = av.windowSize || 10;
-        const maxStart = Math.max(0, total - windowSize);
-        const sliceEnd = Math.min(total, av.windowStart + windowSize);
-        const visibleItems = av.residues.slice(av.windowStart, sliceEnd);
-
-        updateWindowNavControls(cfg, av.windowStart, sliceEnd, total, maxStart);
-
         container.replaceChildren();
         if (visibleItems.length === 0) return;
 
-        const yDomain = av[cfg.domainProp] || av[cfg.fullDomainProp] || cfg.defaultDomain;
-        const visibleCurves = visibleItems.map(item => buildStripCurves(item, cfg.useSnr, cfg.specs));
+        const visibleCurves = visibleItems.map(item => buildStripCurves(item, cfg.useSnr, cfg.specs, useRecon));
         const sharedXDomain = cfg.sharedXScale ? computeAmplitudeDomainForCurves(visibleCurves, yDomain, cfg.useSnr) : null;
 
         visibleItems.forEach((item, localIdx) => {
@@ -3320,7 +3311,7 @@ var mathTool = new ldwmath();
 
             const header = document.createElement('div');
             header.className = 'assign-strip-header';
-            header.textContent = item.label;
+            header.textContent = useRecon ? `${item.label} (Recon)` : item.label;
             header.title = `Click to pan 2D/3D views to 1H=${item.hsqcH.toFixed(3)}, 15N=${item.hsqcN.toFixed(2)}`;
             header.onclick = () => {
                 if (assignState.plotHsqc) {
@@ -3338,16 +3329,18 @@ var mathTool = new ldwmath();
             const tags = [];
             for (const sp of cfg.specs) {
                 const pack = item[sp.key];
-                if (pack && pack.peak3dTrace) tags.push(`${sp.shortTag}:3D`);
-                else if (pack) tags.push(`${sp.shortTag}:HQ`);
+                const has3d = useRecon ? (pack && pack.reconPeak3dTrace) : (pack && pack.peak3dTrace);
+                const hasHq = useRecon ? (pack && pack.reconHsqcTrace) : !!pack;
+                if (has3d) tags.push(`${sp.shortTag}:3D`);
+                else if (hasHq) tags.push(`${sp.shortTag}:HQ`);
             }
             sub.textContent = `${item.hsqcH.toFixed(2)} / ${item.hsqcN.toFixed(1)} (${tags.join(', ') || 'none'})`;
             sub.title = sub.textContent;
 
             const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-            svg.id = `${cfg.svgPrefix}_${localIdx}`;
+            svg.id = `${svgPrefix}_${localIdx}`;
             svg.style.cssText = 'width: 100%; flex: 1 1 auto; min-height: 0; display: block;';
-            svg.setAttribute('aria-label', `${cfg.markerMode.toUpperCase()} 13C trace for ${item.label}`);
+            svg.setAttribute('aria-label', `${useRecon ? 'Reconstructed ' : ''}${cfg.markerMode.toUpperCase()} 13C trace for ${item.label}`);
 
             card.append(header, sub, svg);
             container.appendChild(card);
@@ -3362,6 +3355,56 @@ var mathTool = new ldwmath();
                 sharedXDomain
             });
         });
+    }
+
+    function renderStripListPanel(cfg) {
+        const av = assignState.assignmentView;
+        const cardEl = document.getElementById(cfg.cardId);
+        const container = document.getElementById(cfg.listId);
+        const reconHeader = cfg.reconHeaderId ? document.getElementById(cfg.reconHeaderId) : null;
+        const reconContainer = cfg.reconListId ? document.getElementById(cfg.reconListId) : null;
+        if (!container) return;
+
+        const hasPanelSpectra = cfg.specs.some(sp => assignState.datasets[sp.key] && assignState.datasets[sp.key].loaded);
+        if (cardEl) {
+            cardEl.style.display = (av.visible && hasPanelSpectra) ? 'block' : 'none';
+        }
+        if (!av.visible || !hasPanelSpectra) {
+            container.replaceChildren();
+            if (reconContainer) {
+                reconContainer.style.display = 'none';
+                reconContainer.replaceChildren();
+            }
+            if (reconHeader) reconHeader.style.display = 'none';
+            return;
+        }
+
+        const total = av.residues.length;
+        const windowSize = av.windowSize || 10;
+        const maxStart = Math.max(0, total - windowSize);
+        const sliceEnd = Math.min(total, av.windowStart + windowSize);
+        const visibleItems = av.residues.slice(av.windowStart, sliceEnd);
+
+        updateWindowNavControls(cfg, av.windowStart, sliceEnd, total, maxStart);
+
+        const yDomain = av[cfg.domainProp] || av[cfg.fullDomainProp] || cfg.defaultDomain;
+        renderStripRow(container, visibleItems, cfg.svgPrefix, yDomain, cfg, false);
+
+        const hasReconSpectra = cfg.specs.some(sp => {
+            const ds = assignState.datasets[sp.key];
+            return ds && ds.loaded && Array.isArray(ds.peaks) && ds.peaks.length > 0;
+        });
+        if (reconContainer) {
+            if (hasReconSpectra && visibleItems.length > 0) {
+                if (reconHeader) reconHeader.style.display = 'block';
+                reconContainer.style.display = 'flex';
+                renderStripRow(reconContainer, visibleItems, cfg.reconSvgPrefix, yDomain, cfg, true);
+            } else {
+                if (reconHeader) reconHeader.style.display = 'none';
+                reconContainer.style.display = 'none';
+                reconContainer.replaceChildren();
+            }
+        }
     }
 
     function render_assignment_cross_sections() {
@@ -3379,10 +3422,13 @@ var mathTool = new ldwmath();
         renderStripListPanel({
             cardId: 'assignment_cross_section_card',
             listId: 'assignment_strip_list',
+            reconHeaderId: 'assignment_recon_row_header',
+            reconListId: 'assignment_recon_strip_list',
             infoId: 'assignment_window_info',
             sliderId: 'assignment_window_slider',
             navPrefix: 'assign',
             svgPrefix: 'assign_strip_svg',
+            reconSvgPrefix: 'assign_recon_strip_svg',
             specs: CA_STRIP_SPECS,
             domainProp: 'cDomain',
             fullDomainProp: 'cFullDomain',
@@ -3397,10 +3443,13 @@ var mathTool = new ldwmath();
         renderStripListPanel({
             cardId: 'assignment_co_cross_section_card',
             listId: 'assignment_co_strip_list',
+            reconHeaderId: 'assignment_co_recon_row_header',
+            reconListId: 'assignment_co_recon_strip_list',
             infoId: 'assignment_co_window_info',
             sliderId: 'assignment_co_window_slider',
             navPrefix: 'assign_co',
             svgPrefix: 'assign_co_strip_svg',
+            reconSvgPrefix: 'assign_co_recon_strip_svg',
             specs: CO_STRIP_SPECS,
             domainProp: 'coDomain',
             fullDomainProp: 'coFullDomain',
@@ -3716,22 +3765,25 @@ var mathTool = new ldwmath();
 
         makeFloatingWindowDraggable('log_area_assign', 'log_area_assign_header');
         makeFloatingWindowDraggable('peak_area_assign', 'peak_area_assign_header');
-        const stripListEl = document.getElementById('assignment_strip_list');
-        const coStripListEl = document.getElementById('assignment_co_strip_list');
+        const stripContainers = [
+            document.getElementById('assignment_strip_list'),
+            document.getElementById('assignment_recon_strip_list'),
+            document.getElementById('assignment_co_strip_list'),
+            document.getElementById('assignment_co_recon_strip_list')
+        ].filter(Boolean);
         let syncingStripScroll = false;
-        const syncHorizontalScroll = (src, dst) => {
-            if (!src || !dst) return;
+        for (const src of stripContainers) {
             src.addEventListener('scroll', () => {
                 if (syncingStripScroll) return;
                 syncingStripScroll = true;
-                dst.scrollLeft = src.scrollLeft;
+                for (const dst of stripContainers) {
+                    if (dst !== src) dst.scrollLeft = src.scrollLeft;
+                }
                 syncingStripScroll = false;
             });
-        };
-        syncHorizontalScroll(stripListEl, coStripListEl);
-        syncHorizontalScroll(coStripListEl, stripListEl);
+        }
 
-        if (typeof global.ResizeObserver === 'function' && (stripListEl || coStripListEl)) {
+        if (typeof global.ResizeObserver === 'function' && stripContainers.length > 0) {
             let lastStripW = 0;
             let stripRaf = 0;
             const ro = new ResizeObserver(entries => {
@@ -3743,8 +3795,7 @@ var mathTool = new ldwmath();
                     stripRaf = requestAnimationFrame(() => render_assignment_cross_sections());
                 }
             });
-            if (stripListEl) ro.observe(stripListEl);
-            if (coStripListEl) ro.observe(coStripListEl);
+            for (const el of stripContainers) ro.observe(el);
         }
         refreshCalibrationSummaryTable();
         updateControlsAvailability();

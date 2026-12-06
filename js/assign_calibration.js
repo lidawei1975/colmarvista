@@ -591,6 +591,95 @@
         return best;
     }
 
+    const PV_S2L2 = 2.0 * Math.sqrt(2.0 * Math.log(2.0));
+
+    function evalPseudoVoigt1D(delta, fwhh, eta) {
+        const w = Math.max(0.25, Number.isFinite(fwhh) ? fwhh : 2.0);
+        const mix = Math.max(0.0, Math.min(1.0, Number.isFinite(eta) ? eta : 0.0));
+        const sig = w / PV_S2L2;
+        const gam = w * 0.5;
+        const d2 = delta * delta;
+        const g = Math.exp(-d2 / (2.0 * sig * sig));
+        const l = (gam * gam) / (d2 + gam * gam);
+        return (1.0 - mix) * g + mix * l;
+    }
+
+    /**
+     * Synthesize a reconstructed 1D 13C cross section at (hPpm, nPpm) from deconvolved 3D Pseudo-Voigt peaks,
+     * matching the reconstruction formula in js/3d.js without allocating a full 3D theoretical volume.
+     *
+     * @param {Array<object>} planes3d
+     * @param {{ H: 'x'|'y'|'z', N: 'x'|'y'|'z', C: 'x'|'y'|'z' }} dimMap
+     * @param {Array<object>} peaks3d
+     * @param {number} hPpm
+     * @param {number} nPpm
+     * @returns {{ points: Array<{ ppm: number, value: number }>, cMin: number, cMax: number, iH: number, iN: number, actualH: number, actualN: number, noise: number }|null}
+     */
+    function extractReconstructed1DTraceCAtHN(planes3d, dimMap, peaks3d, hPpm, nPpm) {
+        if (!planes3d || planes3d.length === 0 || !dimMap || !Array.isArray(peaks3d) || peaks3d.length === 0) {
+            return null;
+        }
+        if (!Number.isFinite(hPpm) || !Number.isFinite(nPpm)) return null;
+
+        const s0 = planes3d[0];
+        const nz = planes3d.length;
+        const metaH = getAxisMeta(s0, dimMap.H, nz);
+        const metaN = getAxisMeta(s0, dimMap.N, nz);
+        const metaC = getAxisMeta(s0, dimMap.C, nz);
+        if (!metaH || !metaN || !metaC || metaH.n <= 0 || metaN.n <= 0 || metaC.n <= 0) return null;
+        if (!metaH.ppm_step || !metaN.ppm_step || !metaC.ppm_step) return null;
+
+        const iH = Math.max(0, Math.min(metaH.n - 1, Math.round((hPpm - metaH.ppm_start) / metaH.ppm_step)));
+        const iN = Math.max(0, Math.min(metaN.n - 1, Math.round((nPpm - metaN.ppm_start) / metaN.ppm_step)));
+
+        const vals = new Float64Array(metaC.n);
+        const boundMult = 3.5;
+
+        for (const p of peaks3d) {
+            if (!p || !Number.isFinite(p.amp) || p.amp === 0) continue;
+            if (!Number.isFinite(p.h_ppm) || !Number.isFinite(p.n_ppm) || !Number.isFinite(p.c_ppm)) continue;
+
+            const pH = (p.h_ppm - metaH.ppm_start) / metaH.ppm_step;
+            const pN = (p.n_ppm - metaN.ppm_start) / metaN.ppm_step;
+            const pC = (p.c_ppm - metaC.ppm_start) / metaC.ppm_step;
+
+            const fwhhByAxis = { x: p.fwhh_x, y: p.fwhh_y, z: p.fwhh_z };
+            const etaByAxis = { x: p.lx, y: p.ly, z: p.lz };
+            const wH = Math.max(0.5, Number.isFinite(fwhhByAxis[dimMap.H]) ? fwhhByAxis[dimMap.H] : 2.0);
+            const wN = Math.max(0.5, Number.isFinite(fwhhByAxis[dimMap.N]) ? fwhhByAxis[dimMap.N] : 2.0);
+            const wC = Math.max(0.5, Number.isFinite(fwhhByAxis[dimMap.C]) ? fwhhByAxis[dimMap.C] : 2.0);
+
+            if (Math.abs(iH - pH) > boundMult * wH || Math.abs(iN - pN) > boundMult * wN) continue;
+
+            const vHN = p.amp
+                * evalPseudoVoigt1D(iH - pH, wH, etaByAxis[dimMap.H])
+                * evalPseudoVoigt1D(iN - pN, wN, etaByAxis[dimMap.N]);
+            if (Math.abs(vHN) < 1e-9) continue;
+
+            const cStart = Math.max(0, Math.floor(pC - boundMult * wC));
+            const cEnd = Math.min(metaC.n - 1, Math.ceil(pC + boundMult * wC));
+            const etaC = etaByAxis[dimMap.C];
+            for (let iC = cStart; iC <= cEnd; iC++) {
+                vals[iC] += vHN * evalPseudoVoigt1D(iC - pC, wC, etaC);
+            }
+        }
+
+        const points = new Array(metaC.n);
+        let cMin = Infinity;
+        let cMax = -Infinity;
+        for (let iC = 0; iC < metaC.n; iC++) {
+            const ppm = metaC.ppm_start + iC * metaC.ppm_step;
+            if (ppm < cMin) cMin = ppm;
+            if (ppm > cMax) cMax = ppm;
+            points[iC] = { ppm, value: vals[iC] };
+        }
+
+        const actualH = metaH.ppm_start + iH * metaH.ppm_step;
+        const actualN = metaN.ppm_start + iN * metaN.ppm_step;
+        const noise = Math.max(s0.noise_level || 1e-6, 1e-12);
+        return { points, cMin, cMax, iH, iN, actualH, actualN, noise };
+    }
+
     /**
      * Compute median of a non-empty numeric array.
      * @param {Array<number>} arr
@@ -1262,6 +1351,7 @@
         applyCalibrationShiftTo3D,
         applyCalibrationShiftToGroundTruth,
         extract1DTraceCAtHN,
+        extractReconstructed1DTraceCAtHN,
         findNearestPeakHN
     });
 })(window);
