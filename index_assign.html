@@ -1,0 +1,516 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <title>COLMARvista Assign</title>
+    <link rel="shortcut icon" type="image/x-icon" href="favicon.ico">
+    <link rel="stylesheet" type="text/css" href="colmarview.css">
+    <style>
+        .assign-container {
+            width: 98%;
+            max-width: 1720px;
+            box-sizing: border-box;
+            margin: 10px auto;
+        }
+        .assign-card {
+            border: 2px solid #2b5797;
+            border-radius: 10px;
+            background: #fff;
+            padding: 14px 16px;
+            margin-bottom: 16px;
+            box-shadow: 0 3px 12px rgba(0, 0, 0, 0.08);
+        }
+        .assign-card h2, .assign-card h3 {
+            margin-top: 0;
+            color: #1a365d;
+            text-align: left;
+            border-bottom: 1px solid #e2e8f0;
+            padding-bottom: 8px;
+            margin-bottom: 12px;
+        }
+        .slot-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+            gap: 12px;
+        }
+        .slot-box {
+            border: 2px dashed #94a3b8;
+            border-radius: 8px;
+            padding: 12px;
+            background: #f8fafc;
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+            transition: border-color 0.15s, background-color 0.15s;
+        }
+        .slot-box.drag-over {
+            border-color: #2563eb;
+            background: #eff6ff;
+        }
+        .slot-box.loaded {
+            border-style: solid;
+            border-color: #0284c7;
+            background: #f0f9ff;
+        }
+        .slot-box.calibrated {
+            border-color: #16a34a;
+            background: #f0fdf4;
+        }
+        .slot-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            gap: 6px;
+        }
+        .slot-title {
+            font-weight: bold;
+            font-size: 15px;
+            color: #0f172a;
+        }
+        .slot-badge {
+            font-size: 11px;
+            font-weight: bold;
+            padding: 2px 8px;
+            border-radius: 12px;
+            background: #e2e8f0;
+            color: #334155;
+        }
+        .slot-badge.loaded { background: #bae6fd; color: #0369a1; }
+        .slot-badge.working { background: #fef08a; color: #854d0e; }
+        .slot-badge.deconvolved { background: #ddd6fe; color: #5b21b6; }
+        .slot-badge.calibrated { background: #bbf7d0; color: #166534; }
+        .slot-badge.error { background: #fecaca; color: #991b1b; }
+        .slot-meta {
+            font-size: 12px;
+            color: #475569;
+            min-height: 32px;
+            line-height: 1.4;
+            word-break: break-word;
+        }
+        .slot-actions {
+            display: flex;
+            gap: 6px;
+            flex-wrap: wrap;
+        }
+        .btn-primary {
+            background: #2b5797;
+            color: #fff;
+            border: none;
+            border-radius: 5px;
+            padding: 6px 12px;
+            font-size: 13px;
+            font-weight: bold;
+            cursor: pointer;
+        }
+        .btn-primary:hover:not(:disabled) { background: #1e40af; }
+        .btn-primary:disabled { opacity: 0.5; cursor: not-allowed; }
+        .btn-secondary {
+            background: #e2e8f0;
+            color: #1e293b;
+            border: 1px solid #cbd5e1;
+            border-radius: 5px;
+            padding: 5px 10px;
+            font-size: 12px;
+            font-weight: bold;
+            cursor: pointer;
+        }
+        .btn-secondary:hover:not(:disabled) { background: #cbd5e1; }
+        .btn-secondary:disabled { opacity: 0.5; cursor: not-allowed; }
+        .btn-accent {
+            background: #0f766e;
+            color: #fff;
+            border: none;
+            border-radius: 5px;
+            padding: 6px 14px;
+            font-size: 13px;
+            font-weight: bold;
+            cursor: pointer;
+        }
+        .btn-accent:hover:not(:disabled) { background: #115e59; }
+        .btn-accent:disabled { opacity: 0.5; cursor: not-allowed; }
+        .active-3d-tabs {
+            display: flex;
+            gap: 6px;
+            flex-wrap: wrap;
+            justify-content: center;
+            margin-bottom: 6px;
+        }
+        .tab-3d-btn {
+            padding: 5px 12px;
+            border: 1px solid #cbd5e1;
+            border-radius: 16px;
+            background: #f1f5f9;
+            color: #334155;
+            font-size: 12px;
+            font-weight: bold;
+            cursor: pointer;
+        }
+        .tab-3d-btn.active {
+            background: #2b5797;
+            color: #fff;
+            border-color: #2b5797;
+        }
+        .tab-3d-btn:disabled {
+            opacity: 0.45;
+            cursor: not-allowed;
+        }
+        .plots-side-by-side {
+            display: flex;
+            flex-direction: row;
+            gap: 16px;
+            flex-wrap: wrap;
+            justify-content: center;
+            align-items: flex-start;
+        }
+        .plot-panel {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            border: 1px solid #cbd5e1;
+            border-radius: 8px;
+            padding: 10px;
+            background: #fff;
+        }
+        .plot-panel h4 {
+            margin: 4px 0 8px 0;
+            color: #1e293b;
+        }
+        .assign-table {
+            width: 100%;
+            border-collapse: collapse;
+            font-size: 13px;
+            text-align: center;
+        }
+        .assign-table th, .assign-table td {
+            padding: 7px 10px;
+            border: 1px solid #cbd5e1;
+        }
+        .assign-table thead tr {
+            background: #f1f5f9;
+            color: #1e293b;
+        }
+        .floating-window {
+            position: fixed;
+            box-sizing: border-box;
+            padding: 10px;
+            background: #fff;
+            box-shadow: 0 4px 20px rgba(0,0,0,0.2);
+            border: 1px solid #ccc;
+            border-radius: 8px;
+            resize: both;
+            overflow: hidden;
+            display: none;
+        }
+    </style>
+</head>
+
+<body>
+    <div id="navbar-placeholder"></div>
+
+    <div id="body" style="min-width: 1024px;">
+        <div id="section1" style="padding: 8px 10px; width: 100%; text-align: center;">
+            <h1 style="margin: 6px 0;">COLMARvista Assign</h1>
+            <h3 style="margin: 4px 0; font-weight: normal; color: #475569;">
+                2D HSQC &amp; 3D Backbone Spectra Viewer, Deconvolution, and Automatic <sup>1</sup>H / <sup>15</sup>N Calibration
+            </h3>
+            <div style="margin-top: 6px; font-size: 13px; font-weight: bold; min-height: 18px;">
+                <span id="contour_message" style="color: #0369a1; margin-right: 12px;"></span>
+                <span id="webassembly_message" style="color: #0f766e;"></span>
+            </div>
+        </div>
+
+        <!-- Floating Processing Log -->
+        <div id="log_area_assign" class="floating-window"
+            style="top: 60px; left: 20px; width: 460px; height: 240px; z-index: 9999; min-width: 240px; min-height: 110px;">
+            <div id="log_area_assign_header"
+                style="display:flex; align-items:center; justify-content:space-between; margin-bottom: 5px; cursor: move; user-select: none;">
+                <strong onclick="toggle_assign_log_minimize()">Assign Processing Log</strong>
+                <div style="flex-shrink: 0;">
+                    <button type="button" onclick="clear_assign_log()" style="font-size: 11px; padding: 2px 6px;">Clear</button>
+                    <button type="button" onclick="toggle_assign_log_minimize()" id="btn_minimize_log_assign"
+                        style="font-size: 11px; padding: 2px 6px; margin-left: 4px;">—</button>
+                </div>
+            </div>
+            <textarea id="log"
+                style="width:100%; height: calc(100% - 30px); font-family: Consolas, 'Courier New', monospace; font-size: 12px; border: 1px solid #eee; border-radius: 4px; resize: none; box-sizing: border-box;"></textarea>
+        </div>
+
+        <!-- Floating Peak List Window -->
+        <div id="peak_area_assign" class="floating-window"
+            style="top: 60px; right: 20px; width: 520px; height: 360px; z-index: 9998; min-width: 340px; min-height: 180px;">
+            <div id="peak_area_assign_header"
+                style="display:flex; align-items:center; justify-content:space-between; margin-bottom: 5px; cursor: move; user-select: none;">
+                <strong onclick="toggle_peak_area_assign_minimize()">Deconvolved Peaks List</strong>
+                <div style="flex-shrink: 0;">
+                    <button type="button" onclick="download_active_peaks_list()" id="btn_download_peaks_assign"
+                        style="font-size: 11px; padding: 2px 8px;" disabled>Download</button>
+                    <button type="button" onclick="toggle_peak_area_assign_minimize()" id="btn_minimize_peaks_assign"
+                        style="font-size: 11px; padding: 2px 6px; margin-left: 4px;">—</button>
+                </div>
+            </div>
+            <div style="margin-bottom: 6px; padding: 6px; background: #e2e8f0; border-radius: 4px; display: flex; gap: 6px; align-items: center; flex-wrap: wrap;">
+                <label for="peak_table_spectrum_select" style="font-size: 12px; font-weight: bold;">Spectrum:</label>
+                <select id="peak_table_spectrum_select" onchange="update_peaks_table_assign()" style="font-size: 12px; padding: 2px 6px;">
+                    <option value="hsqc">2D HSQC</option>
+                    <option value="hnca">3D HNCA</option>
+                    <option value="hncoca">3D HN(CO)CA</option>
+                    <option value="hnco">3D HNCO</option>
+                    <option value="hncacb">3D HNCACB</option>
+                </select>
+                <input type="text" id="peak_search_text_assign" placeholder="Search ppm / index..."
+                    onkeydown="if(event.key==='Enter') update_peaks_table_assign();"
+                    style="font-size: 11px; padding: 3px 6px; border: 1px solid #cbd5e1; border-radius: 3px; flex: 1; min-width: 80px;">
+                <button type="button" onclick="update_peaks_table_assign()" style="font-size: 11px; padding: 3px 8px;">Filter</button>
+            </div>
+            <div class="peak-table-scroll" style="width: 100%; height: calc(100% - 72px); overflow: auto; border: 1px solid #eee; border-radius: 4px;">
+                <table id="peak_table_assign" class="assign-table" style="font-size: 12px;"></table>
+            </div>
+        </div>
+
+        <!-- Step 1: 5 Spectrum Upload Buttons -->
+        <div class="assign-container">
+            <div class="assign-card" id="step1_upload_card">
+                <h2>Step 1: Read NMR Spectra (2D HSQC &amp; 3D Triple-Resonance)</h2>
+                <div class="slot-grid">
+                    <!-- HSQC -->
+                    <div class="slot-box" id="slot_hsqc" data-slot="hsqc">
+                        <div class="slot-header">
+                            <span class="slot-title">1. 2D <sup>1</sup>H–<sup>15</sup>N HSQC</span>
+                            <span class="slot-badge" id="badge_hsqc">Empty</span>
+                        </div>
+                        <div class="slot-meta" id="meta_hsqc">Accepts .ft2, .ucsf, or Topspin .txt (drag &amp; drop supported)</div>
+                        <input type="file" id="file_hsqc" accept=".ft2,.ucsf,.txt" style="display: none;">
+                        <div class="slot-actions">
+                            <button type="button" class="btn-primary" id="btn_load_hsqc" onclick="document.getElementById('file_hsqc').click()">Read HSQC</button>
+                            <button type="button" class="btn-secondary" id="btn_deconv_hsqc" onclick="deconvolve_slot('hsqc')" disabled>Deconvolve 2D</button>
+                        </div>
+                    </div>
+
+                    <!-- HNCA -->
+                    <div class="slot-box" id="slot_hnca" data-slot="hnca">
+                        <div class="slot-header">
+                            <span class="slot-title">2. 3D HNCA</span>
+                            <span class="slot-badge" id="badge_hnca">Empty</span>
+                        </div>
+                        <div class="slot-meta" id="meta_hnca">Accepts .ft3, .ucsf, or multiple .ft2 planes</div>
+                        <input type="file" id="file_hnca" accept=".ft3,.ucsf,.ft2" multiple style="display: none;">
+                        <div class="slot-actions">
+                            <button type="button" class="btn-primary" id="btn_load_hnca" onclick="document.getElementById('file_hnca').click()">Read HNCA</button>
+                            <button type="button" class="btn-secondary" id="btn_deconv_hnca" onclick="deconvolve_slot('hnca')" disabled>Deconvolve 3D</button>
+                        </div>
+                    </div>
+
+                    <!-- HNCOCA -->
+                    <div class="slot-box" id="slot_hncoca" data-slot="hncoca">
+                        <div class="slot-header">
+                            <span class="slot-title">3. 3D HN(CO)CA</span>
+                            <span class="slot-badge" id="badge_hncoca">Empty</span>
+                        </div>
+                        <div class="slot-meta" id="meta_hncoca">Accepts .ft3, .ucsf, or multiple .ft2 planes</div>
+                        <input type="file" id="file_hncoca" accept=".ft3,.ucsf,.ft2" multiple style="display: none;">
+                        <div class="slot-actions">
+                            <button type="button" class="btn-primary" id="btn_load_hncoca" onclick="document.getElementById('file_hncoca').click()">Read HNCOCA</button>
+                            <button type="button" class="btn-secondary" id="btn_deconv_hncoca" onclick="deconvolve_slot('hncoca')" disabled>Deconvolve 3D</button>
+                        </div>
+                    </div>
+
+                    <!-- HNCO -->
+                    <div class="slot-box" id="slot_hnco" data-slot="hnco">
+                        <div class="slot-header">
+                            <span class="slot-title">4. 3D HNCO</span>
+                            <span class="slot-badge" id="badge_hnco">Empty</span>
+                        </div>
+                        <div class="slot-meta" id="meta_hnco">Accepts .ft3, .ucsf, or multiple .ft2 planes</div>
+                        <input type="file" id="file_hnco" accept=".ft3,.ucsf,.ft2" multiple style="display: none;">
+                        <div class="slot-actions">
+                            <button type="button" class="btn-primary" id="btn_load_hnco" onclick="document.getElementById('file_hnco').click()">Read HNCO</button>
+                            <button type="button" class="btn-secondary" id="btn_deconv_hnco" onclick="deconvolve_slot('hnco')" disabled>Deconvolve 3D</button>
+                        </div>
+                    </div>
+
+                    <!-- HNCACB -->
+                    <div class="slot-box" id="slot_hncacb" data-slot="hncacb">
+                        <div class="slot-header">
+                            <span class="slot-title">5. 3D HNCACB</span>
+                            <span class="slot-badge" id="badge_hncacb">Empty</span>
+                        </div>
+                        <div class="slot-meta" id="meta_hncacb">Accepts .ft3, .ucsf, or multiple .ft2 planes</div>
+                        <input type="file" id="file_hncacb" accept=".ft3,.ucsf,.ft2" multiple style="display: none;">
+                        <div class="slot-actions">
+                            <button type="button" class="btn-primary" id="btn_load_hncacb" onclick="document.getElementById('file_hncacb').click()">Read HNCACB</button>
+                            <button type="button" class="btn-secondary" id="btn_deconv_hncacb" onclick="deconvolve_slot('hncacb')" disabled>Deconvolve 3D</button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Step 2: Deconvolution & Automatic Calibration Controls -->
+            <div class="assign-card" id="step2_deconv_card">
+                <h2>Step 2: Spectra Deconvolution &amp; Automatic <sup>1</sup>H / <sup>15</sup>N Calibration</h2>
+                <div style="display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin-bottom: 12px;">
+                    <button type="button" class="btn-accent" id="btn_deconvolve_all" onclick="deconvolve_all_loaded()" disabled>
+                        Deconvolve All Loaded Spectra
+                    </button>
+                    <label for="select_2d_profile" style="font-size: 13px; font-weight: bold;">2D Fit Profile:</label>
+                    <select id="select_2d_profile" style="padding: 4px 6px; font-size: 13px;">
+                        <option value="0" selected>Voigt</option>
+                        <option value="1">Gaussian</option>
+                        <option value="2">Voigt-Lorentzian</option>
+                    </select>
+                    <label for="input_assign_peak_cutoff" style="font-size: 13px; font-weight: bold;"
+                        title="Higher = tolerates distorted peaks; lower = prefers finding new peaks (0.2–0.6)">
+                        Overlapping Peak Cutoff:
+                    </label>
+                    <input type="number" id="input_assign_peak_cutoff" value="0.4" step="0.05" min="0.1" max="0.8" style="width: 60px; padding: 4px;">
+                    <label for="input_max_delta_h" style="font-size: 13px; font-weight: bold;">Max Δ1H (ppm):</label>
+                    <input type="number" id="input_max_delta_h" value="0.5" step="0.1" min="0.05" max="2.0" style="width: 60px; padding: 4px;">
+                    <label for="input_max_delta_n" style="font-size: 13px; font-weight: bold;">Max Δ15N (ppm):</label>
+                    <input type="number" id="input_max_delta_n" value="3.0" step="0.5" min="0.2" max="15.0" style="width: 60px; padding: 4px;">
+                    <button type="button" class="btn-primary" id="btn_recalibrate_all" onclick="run_auto_calibration_all(true)" disabled>
+                        Re-run 1H/15N Calibration
+                    </button>
+                    <button type="button" class="btn-secondary" onclick="toggle_peak_window_visibility()">Show/Hide Peak List</button>
+                    <button type="button" class="btn-secondary" onclick="toggle_log_window_visibility()">Show/Hide Log</button>
+                </div>
+
+                <div style="overflow-x: auto;">
+                    <table id="table_calibration_summary" class="assign-table">
+                        <thead>
+                            <tr>
+                                <th>Spectrum</th>
+                                <th>Dimensions (1H / 15N / 13C)</th>
+                                <th>Peaks</th>
+                                <th>Matched HSQC Strips</th>
+                                <th>Applied Δ1H (ppm)</th>
+                                <th>Applied Δ15N (ppm)</th>
+                                <th>RMSD (1H / 15N)</th>
+                                <th>Manual Shift / Reset</th>
+                            </tr>
+                        </thead>
+                        <tbody id="tbody_calibration_summary"></tbody>
+                    </table>
+                </div>
+                <div id="calibration_status_msg" style="margin-top: 8px; font-size: 13px; font-weight: bold; color: #15803d; min-height: 18px;"></div>
+            </div>
+
+            <!-- Visualization: Side-by-Side Synced 2D HSQC and 3D (1H, 15N) Plane -->
+            <div class="assign-card" id="main_plot_area" style="display: none;">
+                <h2>Side-by-Side Synced <sup>1</sup>H–<sup>15</sup>N Views</h2>
+                <div style="margin-bottom: 14px; text-align: center; background: #f1f5f9; padding: 10px; border-radius: 6px; font-size: 13px;">
+                    <button type="button" onclick="reset_all_zoom_assign()">Reset Zoom</button>
+                    <button type="button" onclick="pop_zoom_assign()">Zoom Back</button>
+                    <button type="button" id="btn_toggle_peak_symbols_assign" onclick="toggle_peak_symbols_assign()">Hide Peak Symbols</button>
+                    <label style="margin-left: 10px; font-weight: bold;">Lowest level (× noise):</label>
+                    <input type="number" id="contour_start_multiplier" value="6.0" step="0.5" style="width: 55px;">
+                    <label style="margin-left: 8px; font-weight: bold;">Scale factor:</label>
+                    <input type="number" id="contour_scale_factor" value="1.4" step="0.05" style="width: 50px;">
+                    <button type="button" onclick="update_all_contour_levels_assign()">Update Contours</button>
+                    <br>
+                    <div style="margin-top: 8px;">
+                        <label><strong>HSQC Pos:</strong></label>
+                        <input type="color" id="color_hsqc_pos" value="#ff8c00" onchange="update_all_contour_levels_assign()" style="vertical-align: middle;">
+                        <label style="margin-left: 6px;"><strong>HSQC Neg:</strong></label>
+                        <input type="color" id="color_hsqc_neg" value="#ff00ff" onchange="update_all_contour_levels_assign()" style="vertical-align: middle;">
+                        <label style="margin-left: 12px;"><strong>3D Pos:</strong></label>
+                        <input type="color" id="color_3d_pos" value="#0000ff" onchange="update_all_contour_levels_assign()" style="vertical-align: middle;">
+                        <label style="margin-left: 6px;"><strong>3D Neg:</strong></label>
+                        <input type="color" id="color_3d_neg" value="#00cc44" onchange="update_all_contour_levels_assign()" style="vertical-align: middle;">
+                        <label style="margin-left: 12px;"><strong>Peaks:</strong></label>
+                        <input type="color" id="color_peak_symbol" value="#00b4d8" onchange="redraw_all_peak_symbols_assign()" style="vertical-align: middle;">
+                        <label style="margin-left: 14px; cursor: pointer; font-weight: bold;">
+                            <input type="checkbox" id="check_overlay_hsqc_on_3d" checked onchange="refresh_3d_plane_view()">
+                            Overlay 2D HSQC on 3D Plane
+                        </label>
+                    </div>
+                </div>
+
+                <div class="plots-side-by-side">
+                    <!-- Left: 2D HSQC -->
+                    <div class="plot-panel" id="panel_hsqc_plot">
+                        <h4>2D <sup>1</sup>H–<sup>15</sup>N HSQC</h4>
+                        <div style="margin-bottom: 6px; font-size: 12px; color: #475569;" id="hsqc_plot_subtitle">
+                            Waiting for 2D HSQC...
+                        </div>
+                        <div id="vis_parent_hsqc" class="resizable"
+                            style="position: relative; width: 640px; height: 640px; border: 1px solid #ccc;">
+                            <div class="plot-info-bar"
+                                style="position: absolute; top: 5px; right: 5px; z-index: 10; background: rgba(255,255,255,0.8); padding: 2px 6px; font-size: 12px; border-radius: 4px; pointer-events: none;">
+                                <span id="infor_hsqc">Information</span>
+                            </div>
+                            <div id="canvas_parent_hsqc" style="position: absolute; top: 0; left: 0; z-index: 1;">
+                                <canvas id="canvas_hsqc"></canvas>
+                            </div>
+                            <div id="svg_parent_hsqc" style="position: absolute; bottom: 0; left: 0; z-index: 2;">
+                                <svg id="visualization_hsqc"></svg>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Right: Active 3D (1H, 15N) Plane -->
+                    <div class="plot-panel" id="panel_3d_plot">
+                        <h4>3D (<sup>1</sup>H, <sup>15</sup>N) Plane at <sup>13</sup>C Slice</h4>
+                        <div class="active-3d-tabs" id="active_3d_tabs">
+                            <button type="button" class="tab-3d-btn" data-slot="hnca" onclick="select_active_3d_slot('hnca')" disabled>HNCA</button>
+                            <button type="button" class="tab-3d-btn" data-slot="hncoca" onclick="select_active_3d_slot('hncoca')" disabled>HN(CO)CA</button>
+                            <button type="button" class="tab-3d-btn" data-slot="hnco" onclick="select_active_3d_slot('hnco')" disabled>HNCO</button>
+                            <button type="button" class="tab-3d-btn" data-slot="hncacb" onclick="select_active_3d_slot('hncacb')" disabled>HNCACB</button>
+                        </div>
+                        <div id="slice_control_3d_assign" style="margin-bottom: 6px; font-size: 12px; text-align: center;">
+                            <label for="slice_slider_3d" style="font-weight: bold;">3rd Dim (<sup>13</sup>C) Plane:</label>
+                            <button type="button" id="prev_slice_3d">&lt;</button>
+                            <input type="range" id="slice_slider_3d" min="0" max="0" value="0" style="width: 220px; vertical-align: middle;">
+                            <button type="button" id="next_slice_3d">&gt;</button>
+                            <span id="slice_info_3d" style="font-weight: bold; margin-left: 6px;">-</span>
+                        </div>
+                        <div id="vis_parent_3d" class="resizable"
+                            style="position: relative; width: 640px; height: 640px; border: 1px solid #ccc;">
+                            <div class="plot-info-bar"
+                                style="position: absolute; top: 5px; right: 5px; z-index: 10; background: rgba(255,255,255,0.8); padding: 2px 6px; font-size: 12px; border-radius: 4px; pointer-events: none;">
+                                <span id="infor_3d_plane">Information</span>
+                            </div>
+                            <div id="canvas_parent_3d" style="position: absolute; top: 0; left: 0; z-index: 1;">
+                                <canvas id="canvas_3d_plane"></canvas>
+                            </div>
+                            <div id="svg_parent_3d" style="position: absolute; bottom: 0; left: 0; z-index: 2;">
+                                <svg id="visualization_3d_plane"></svg>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Hidden compatibility elements for shared plotit / file_drop helpers -->
+        <div style="display: none;">
+            <span id="information_bar"><span></span></span>
+            <span id="infor"></span>
+            <ol id="spectra_list_ol"></ol>
+            <div id="spectra_list"></div>
+            <svg id="cross_section_svg_x"></svg>
+            <svg id="cross_section_svg_y"></svg>
+            <input type="checkbox" id="show_peak_label">
+            <input type="checkbox" id="filled_peaks">
+            <input type="number" id="peak_size" value="4">
+            <input type="number" id="peak_label_size" value="14">
+            <input type="hidden" id="plot_group" value="1">
+        </div>
+    </div>
+
+    <script src="https://ajax.googleapis.com/ajax/libs/jquery/1.8.2/jquery.min.js"></script>
+    <script type="text/javascript" src="js/webgl-utils.js"></script>
+    <script type="text/javascript" src="js/d3.7.min.js"></script>
+    <script type="text/javascript" src="js/ldwmath.js"></script>
+    <script type="text/javascript" src="js/m3.js"></script>
+    <script type="text/javascript" src="js/shared/myplot_webgl_2d.js"></script>
+    <script type="text/javascript" src="js/shared/myplot_2d.js"></script>
+    <script type="text/javascript" src="js/peaks.js"></script>
+    <script type="text/javascript" src="js/spectrum.js"></script>
+    <script type="text/javascript" src="js/tools/HuangarianInt32.js"></script>
+    <script type="text/javascript" src="js/wasm_runner.js"></script>
+    <script type="text/javascript" src="js/assign_calibration.js"></script>
+    <script type="text/javascript" src="js/index_assign.js"></script>
+</body>
+
+</html>
+
