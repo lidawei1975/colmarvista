@@ -43,7 +43,7 @@ var mathTool = new ldwmath();
         assignmentView: {
             visible: false,
             windowStart: 0,
-            windowSize: 10,
+            windowSize: 5,
             cDomain: null,
             cFullDomain: null,
             coDomain: null,
@@ -3135,8 +3135,8 @@ var mathTool = new ldwmath();
         svg.selectAll('*').remove();
 
         const rect = typeof svgEl.getBoundingClientRect === 'function' ? svgEl.getBoundingClientRect() : null;
-        const width = Math.max(116, Math.floor((rect && rect.width) || svgEl.clientWidth || 124));
-        const height = Math.max(240, Math.floor((rect && rect.height) || svgEl.clientHeight || 420));
+        const width = Math.max(180, Math.floor((rect && rect.width) || svgEl.clientWidth || 220));
+        const height = Math.max(360, Math.floor((rect && rect.height) || svgEl.clientHeight || 620));
         svg.attr('viewBox', `0 0 ${width} ${height}`).attr('preserveAspectRatio', 'none');
         const m = { left: 36, right: 12, top: 8, bottom: 22 };
         const plotWidth = Math.max(10, width - m.left - m.right);
@@ -3291,7 +3291,7 @@ var mathTool = new ldwmath();
             slider.value = windowStart;
             slider.disabled = maxStart <= 0;
         }
-        for (const [suffix, cond] of [['prev_1', windowStart <= 0], ['prev_10', windowStart <= 0], ['next_1', windowStart >= maxStart], ['next_10', windowStart >= maxStart]]) {
+        for (const [suffix, cond] of [['prev_1', windowStart <= 0], ['prev_5', windowStart <= 0], ['next_1', windowStart >= maxStart], ['next_5', windowStart >= maxStart]]) {
             const btn = document.getElementById(`btn_${cfg.navPrefix}_${suffix}`);
             if (btn) btn.disabled = cond;
         }
@@ -3380,7 +3380,7 @@ var mathTool = new ldwmath();
         }
 
         const total = av.residues.length;
-        const windowSize = av.windowSize || 10;
+        const windowSize = av.windowSize || 5;
         const maxStart = Math.max(0, total - windowSize);
         const sliceEnd = Math.min(total, av.windowStart + windowSize);
         const visibleItems = av.residues.slice(av.windowStart, sliceEnd);
@@ -3410,7 +3410,7 @@ var mathTool = new ldwmath();
     function render_assignment_cross_sections() {
         const av = assignState.assignmentView;
         const total = av.residues.length;
-        const windowSize = av.windowSize || 10;
+        const windowSize = av.windowSize || 5;
         const maxStart = Math.max(0, total - windowSize);
         av.windowStart = Math.max(0, Math.min(av.windowStart, maxStart));
 
@@ -3489,7 +3489,7 @@ var mathTool = new ldwmath();
                 }
             });
         }
-        appendAssignLog(`[assign-1d] Pre-extracted 1D 13C traces for ${residues.length} residues (showing ${Math.min(10, residues.length)} per window).`);
+        appendAssignLog(`[assign-1d] Pre-extracted 1D 13C traces for ${residues.length} residues (showing ${Math.min(5, residues.length)} per window).`);
         setWasmMessage(`Prepared ${residues.length} 1D 13C assignment cross sections.`, 4000);
     }
 

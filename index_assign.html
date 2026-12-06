@@ -181,9 +181,9 @@
             padding-bottom: 6px;
         }
         .assign-strip-card {
-            flex: 1 0 122px;
-            min-width: 122px;
-            height: 480px;
+            flex: 1 1 210px;
+            min-width: 210px;
+            height: 680px;
             border: 1px solid #cbd5e1;
             border-radius: 6px;
             background: #fafafa;
@@ -617,16 +617,16 @@
                 </div>
             </div>
 
-            <!-- Cross-Section View: 13C 1D Strips for HNCA & HN(CO)CA (10 continuous residues per window) -->
+            <!-- Cross-Section View: 13C 1D Strips for HNCA & HN(CO)CA (5 continuous residues per window) -->
             <div class="assign-card" id="assignment_cross_section_card" style="display: none;">
                 <h2>1D <sup>13</sup>C Assignment Cross Sections (HNCA &amp; HN(CO)CA)</h2>
                 <div class="assign-strip-toolbar" id="assignment_strip_controls">
                     <div class="assign-strip-nav">
-                        <button type="button" class="btn-secondary" id="btn_assign_prev_10" onclick="slide_assignment_window(-10)" title="Previous 10 residues">&laquo; -10</button>
+                        <button type="button" class="btn-secondary" id="btn_assign_prev_5" onclick="slide_assignment_window(-5)" title="Previous 5 residues">&laquo; -5</button>
                         <button type="button" class="btn-secondary" id="btn_assign_prev_1" onclick="slide_assignment_window(-1)" title="Slide back 1 residue">&#9664;</button>
                         <span id="assignment_window_info" style="font-weight: bold; min-width: 145px; text-align: center;">Residues 0–0 of 0</span>
                         <button type="button" class="btn-secondary" id="btn_assign_next_1" onclick="slide_assignment_window(1)" title="Slide forward 1 residue">&#9654;</button>
-                        <button type="button" class="btn-secondary" id="btn_assign_next_10" onclick="slide_assignment_window(10)" title="Next 10 residues">+10 &raquo;</button>
+                        <button type="button" class="btn-secondary" id="btn_assign_next_5" onclick="slide_assignment_window(5)" title="Next 5 residues">+5 &raquo;</button>
                         <input type="range" id="assignment_window_slider" min="0" max="0" value="0" style="width: 140px; vertical-align: middle;" oninput="jump_assignment_window(this.value)">
                     </div>
                     <div style="display: inline-flex; align-items: center; gap: 12px; flex-wrap: wrap;">
@@ -640,7 +640,7 @@
                             <input type="checkbox" id="check_assignment_snr_norm" checked onchange="render_assignment_cross_sections()">
                             Normalize by noise (SNR)
                         </label>
-                        <label style="cursor: pointer; font-weight: bold;" title="Use one common amplitude X-axis across all 10 visible strips">
+                        <label style="cursor: pointer; font-weight: bold;" title="Use one common amplitude X-axis across all 5 visible strips">
                             <input type="checkbox" id="check_assignment_shared_xscale" onchange="render_assignment_cross_sections()">
                             Shared X Scale
                         </label>
@@ -660,16 +660,16 @@
                 <div class="assign-strip-list" id="assignment_recon_strip_list" style="display: none;"></div>
             </div>
 
-            <!-- Cross-Section View: 13C (CO) 1D Strips for HN(CA)CO & HNCO (Synced 10-residue window) -->
+            <!-- Cross-Section View: 13C (CO) 1D Strips for HN(CA)CO & HNCO (Synced 5-residue window) -->
             <div class="assign-card" id="assignment_co_cross_section_card" style="display: none;">
                 <h2>1D <sup>13</sup>C (CO) Assignment Cross Sections (HN(CA)CO &amp; HNCO)</h2>
                 <div class="assign-strip-toolbar" id="assignment_co_strip_controls">
                     <div class="assign-strip-nav">
-                        <button type="button" class="btn-secondary" id="btn_assign_co_prev_10" onclick="slide_assignment_window(-10)" title="Previous 10 residues">&laquo; -10</button>
+                        <button type="button" class="btn-secondary" id="btn_assign_co_prev_5" onclick="slide_assignment_window(-5)" title="Previous 5 residues">&laquo; -5</button>
                         <button type="button" class="btn-secondary" id="btn_assign_co_prev_1" onclick="slide_assignment_window(-1)" title="Slide back 1 residue">&#9664;</button>
                         <span id="assignment_co_window_info" style="font-weight: bold; min-width: 145px; text-align: center;">Residues 0–0 of 0</span>
                         <button type="button" class="btn-secondary" id="btn_assign_co_next_1" onclick="slide_assignment_window(1)" title="Slide forward 1 residue">&#9654;</button>
-                        <button type="button" class="btn-secondary" id="btn_assign_co_next_10" onclick="slide_assignment_window(10)" title="Next 10 residues">+10 &raquo;</button>
+                        <button type="button" class="btn-secondary" id="btn_assign_co_next_5" onclick="slide_assignment_window(5)" title="Next 5 residues">+5 &raquo;</button>
                         <input type="range" id="assignment_co_window_slider" min="0" max="0" value="0" style="width: 140px; vertical-align: middle;" oninput="jump_assignment_window(this.value)">
                     </div>
                     <div style="display: inline-flex; align-items: center; gap: 12px; flex-wrap: wrap;">
