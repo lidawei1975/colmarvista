@@ -380,6 +380,112 @@
     }
 
     /**
+     * Compute a 2D (1H, 15N) maximal-magnitude projection across all slices along the 3rd (13C) dimension.
+     * Preserves signed peaks (positive and negative) by selecting the value with largest |intensity|.
+     *
+     * @param {Array<object>} planes3d
+     * @param {{ H: 'x'|'y'|'z', N: 'x'|'y'|'z', C: 'x'|'y'|'z' }} dimMap
+     * @param {object} [reuseSpec]
+     * @returns {object|null}
+     */
+    function extract3DMaxProjectionHN(planes3d, dimMap, reuseSpec) {
+        if (!planes3d || planes3d.length === 0) return null;
+
+        const s0 = planes3d[0];
+        const nz = planes3d.length;
+        const nx = s0.n_direct;
+        const ny = s0.n_indirect;
+
+        const metaH = getAxisMeta(s0, dimMap.H, nz);
+        const metaN = getAxisMeta(s0, dimMap.N, nz);
+        const metaC = getAxisMeta(s0, dimMap.C, nz);
+
+        const spec = reuseSpec || new spectrum();
+        spec.n_direct = metaH.n;
+        spec.n_indirect = metaN.n;
+        spec.x_ppm_start = metaH.ppm_start;
+        spec.x_ppm_step = metaH.ppm_step;
+        spec.x_ppm_width = metaH.ppm_width;
+        spec.x_ppm_ref = 0;
+        spec.frq1 = metaH.frq;
+        spec.sw1 = metaH.sw;
+
+        spec.y_ppm_start = metaN.ppm_start;
+        spec.y_ppm_step = metaN.ppm_step;
+        spec.y_ppm_width = metaN.ppm_width;
+        spec.y_ppm_ref = 0;
+        spec.frq2 = metaN.frq;
+        spec.sw2 = metaN.sw;
+
+        spec.nucleus_direct = '1H';
+        spec.nucleus_indirect = '15N';
+        spec.spectrum_color = s0.spectrum_color;
+        spec.spectrum_color_negative = s0.spectrum_color_negative;
+        spec.visible = true;
+
+        const outLen = metaH.n * metaN.n;
+        const raw = (spec.raw_data && spec.raw_data.length === outLen)
+            ? spec.raw_data
+            : new Float32Array(outLen);
+        raw.fill(0);
+
+        if (dimMap.H === 'x' && dimMap.N === 'y' && dimMap.C === 'z') {
+            for (let z = 0; z < nz; z++) {
+                const slice = planes3d[z];
+                if (!slice || !slice.raw_data || slice.raw_data.length < outLen) continue;
+                const sData = slice.raw_data;
+                for (let i = 0; i < outLen; i++) {
+                    const v = sData[i];
+                    if (Math.abs(v) > Math.abs(raw[i])) raw[i] = v;
+                }
+            }
+        } else if (dimMap.H === 'x' && dimMap.N === 'z' && dimMap.C === 'y') {
+            for (let z = 0; z < nz; z++) {
+                const slice = planes3d[z];
+                if (!slice || !slice.raw_data) continue;
+                const sData = slice.raw_data;
+                const dstRow = z * nx;
+                for (let y = 0; y < ny; y++) {
+                    const srcRow = y * nx;
+                    for (let x = 0; x < nx; x++) {
+                        const v = sData[srcRow + x];
+                        if (Math.abs(v) > Math.abs(raw[dstRow + x])) raw[dstRow + x] = v;
+                    }
+                }
+            }
+        } else {
+            const coord = { x: 0, y: 0, z: 0 };
+            for (let iC = 0; iC < metaC.n; iC++) {
+                coord[dimMap.C] = iC;
+                for (let iN = 0; iN < metaN.n; iN++) {
+                    coord[dimMap.N] = iN;
+                    const dstRow = iN * metaH.n;
+                    for (let iH = 0; iH < metaH.n; iH++) {
+                        coord[dimMap.H] = iH;
+                        const slice = planes3d[coord.z];
+                        if (!slice || !slice.raw_data) continue;
+                        const v = slice.raw_data[coord.y * nx + coord.x];
+                        if (Math.abs(v) > Math.abs(raw[dstRow + iH])) raw[dstRow + iH] = v;
+                    }
+                }
+            }
+        }
+
+        spec.raw_data = raw;
+        let estNoise = s0.noise_level || 1e-6;
+        if (typeof global.mathTool !== 'undefined' && typeof global.mathTool.estimate_noise_level === 'function') {
+            const projNoise = global.mathTool.estimate_noise_level(metaH.n, metaN.n, raw);
+            if (Number.isFinite(projNoise) && projNoise > estNoise) {
+                estNoise = projNoise;
+            }
+        }
+        spec.noise_level = estNoise;
+        spec.cached_contour_pos = null;
+        spec.cached_contour_neg = null;
+        return spec;
+    }
+
+    /**
      * Compute median of a non-empty numeric array.
      * @param {Array<number>} arr
      * @returns {number}
@@ -790,6 +896,7 @@
         detectSpectrumNuclei3D,
         normalizeHsqcToHN,
         extract3DPlaneHN,
+        extract3DMaxProjectionHN,
         cluster3DPeaksToStrips,
         computeHNCalibration,
         applyCalibrationShiftTo3D

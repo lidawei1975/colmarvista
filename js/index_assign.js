@@ -31,9 +31,13 @@ var mathTool = new ldwmath();
         plot3d: null,
         contourWorker: null,
         wasm2dRunner: null,
-        showPeakSymbols: true,
+        showPeakSymbols2D: true,
+        showPeakSymbols3D: true,
+        use3dMaxProjection: false,
         isSyncingPlots: false,
-        isDeconvolving: false
+        isDeconvolving: false,
+        wasmMsgTimer: null,
+        contourMsgTimer: null
     };
 
     for (const def of SLOT_DEFS) {
@@ -68,6 +72,7 @@ var mathTool = new ldwmath();
             thirdDimCount: 0,
             currentSliceIndex: 0,
             currentPlane2D: null,
+            maxProjPlane2D: null,
             cPpm: 0,
             fittedPeaksTab: '',
             peaks: [],
@@ -109,25 +114,37 @@ var mathTool = new ldwmath();
         }
     }
 
-    function setWasmMessage(text, autoClearMs = 0) {
+    function setWasmMessage(text, autoClearMs = 10000) {
         const el = document.getElementById('webassembly_message');
         if (!el) return;
+        if (assignState.wasmMsgTimer) {
+            clearTimeout(assignState.wasmMsgTimer);
+            assignState.wasmMsgTimer = null;
+        }
         el.innerText = text || '';
-        if (autoClearMs > 0 && text) {
-            setTimeout(() => {
-                if (el.innerText === text) el.innerText = '';
-            }, autoClearMs);
+        if (text) {
+            const delay = autoClearMs > 0 ? autoClearMs : 10000;
+            assignState.wasmMsgTimer = setTimeout(() => {
+                el.innerText = '';
+                assignState.wasmMsgTimer = null;
+            }, delay);
         }
     }
 
-    function setContourMessage(text, autoClearMs = 0) {
+    function setContourMessage(text, autoClearMs = 10000) {
         const el = document.getElementById('contour_message');
         if (!el) return;
+        if (assignState.contourMsgTimer) {
+            clearTimeout(assignState.contourMsgTimer);
+            assignState.contourMsgTimer = null;
+        }
         el.innerText = text || '';
-        if (autoClearMs > 0 && text) {
-            setTimeout(() => {
-                if (el.innerText === text) el.innerText = '';
-            }, autoClearMs);
+        if (text) {
+            const delay = autoClearMs > 0 ? autoClearMs : 10000;
+            assignState.contourMsgTimer = setTimeout(() => {
+                el.innerText = '';
+                assignState.contourMsgTimer = null;
+            }, delay);
         }
     }
 
@@ -425,6 +442,7 @@ var mathTool = new ldwmath();
 
             const extracted = global.AssignCalibration.extract3DPlaneHN(planes, dimMap, initialSlice);
             ds.currentPlane2D = extracted.planeSpec;
+            ds.maxProjPlane2D = null;
             ds.cPpm = extracted.cPpm;
 
             const metaEl = document.getElementById('meta_' + slotKey);
@@ -765,9 +783,11 @@ var mathTool = new ldwmath();
 
     function initOrUpdate3dPlot() {
         const ds = assignState.active3dKey ? assignState.datasets[assignState.active3dKey] : null;
-        if (!ds || !ds.loaded || !ds.currentPlane2D) return;
+        if (!ds || !ds.loaded) return;
+        const spec = getActive3dDisplaySpec(ds);
+        if (!spec) return;
         assignState.plot3d = initPlotInstance(
-            'vis_parent_3d', 'canvas_3d_plane', 'visualization_3d_plane', 'infor_3d_plane', ds.currentPlane2D
+            'vis_parent_3d', 'canvas_3d_plane', 'visualization_3d_plane', 'infor_3d_plane', spec
         );
         if (assignState.plotHsqc && assignState.plotHsqc.xRange && assignState.plotHsqc.yRange) {
             syncDomainToPlot(assignState.plot3d, assignState.plotHsqc.xRange.domain(), assignState.plotHsqc.yRange.domain());
@@ -818,7 +838,7 @@ var mathTool = new ldwmath();
         }
     }
 
-    function renderSpectraToPlot(plot, spectraList) {
+    function renderSpectraToPlot(plot, spectraList, drawOrderOverride) {
         if (!plot || !plot.contour_plot) return;
         const pointsPos = [], pointsNeg = [];
         const lenPos = [], polyPos = [], lenNeg = [], polyNeg = [];
@@ -873,7 +893,9 @@ var mathTool = new ldwmath();
         }
 
         if (typeof plot.set_spectra === 'function') plot.set_spectra(spectraList);
-        plot.contour_plot.spectral_order = orderList;
+        plot.contour_plot.spectral_order = (Array.isArray(drawOrderOverride) && drawOrderOverride.length === spectraList.length)
+            ? drawOrderOverride
+            : orderList;
         plot.contour_plot.set_data(
             infoList, combined,
             startPos, polyPos, lenPos, colorPos, lbsPos,
@@ -913,17 +935,41 @@ var mathTool = new ldwmath();
         requestContourJob(hsqc.specHN, 1, 'hsqc', 0);
     }
 
+    function getActive3dDisplaySpec(ds) {
+        if (!ds || !ds.loaded) return null;
+        if (assignState.use3dMaxProjection) {
+            if (!ds.maxProjPlane2D) {
+                const proj = global.AssignCalibration.extract3DMaxProjectionHN(ds.planes, ds.dimMap);
+                if (proj) {
+                    const posColor = (document.getElementById('color_3d_pos') || {}).value || '#0000ff';
+                    const negColor = (document.getElementById('color_3d_neg') || {}).value || '#00cc44';
+                    proj.spectrum_color = posColor;
+                    proj.spectrum_color_negative = negColor;
+                    proj.levels = calculateLevels(proj.noise_level);
+                    proj.negative_levels = calculateNegativeLevels(proj.noise_level);
+                    ds.maxProjPlane2D = proj;
+                }
+            }
+            return ds.maxProjPlane2D || ds.currentPlane2D;
+        }
+        return ds.currentPlane2D;
+    }
+
     function requestActive3dContours() {
         const ds = assignState.active3dKey ? assignState.datasets[assignState.active3dKey] : null;
-        if (!ds || !ds.loaded || !ds.currentPlane2D) return;
-        setContourMessage(`Calculating ${ds.label} (1H, 15N) plane contours...`, 8000);
-        requestContourJob(ds.currentPlane2D, 0, '3d_' + ds.key, ds.currentSliceIndex);
-        requestContourJob(ds.currentPlane2D, 1, '3d_' + ds.key, ds.currentSliceIndex);
+        if (!ds || !ds.loaded) return;
+        const spec = getActive3dDisplaySpec(ds);
+        if (!spec) return;
+        const sliceIdx = assignState.use3dMaxProjection ? -1 : ds.currentSliceIndex;
+        const modeDesc = assignState.use3dMaxProjection ? '2D maximal projection' : '(1H, 15N) plane';
+        setContourMessage(`Calculating ${ds.label} ${modeDesc} contours...`, 10000);
+        requestContourJob(spec, 0, '3d_' + ds.key, sliceIdx);
+        requestContourJob(spec, 1, '3d_' + ds.key, sliceIdx);
     }
 
     function handleContourWorkerMessage(e) {
         if (e.data && e.data.message) {
-            setContourMessage(e.data.message, 8000);
+            setContourMessage(e.data.message, 10000);
             return;
         }
         if (!e.data || !e.data.points) return;
@@ -942,10 +988,12 @@ var mathTool = new ldwmath();
         } else if (stype.startsWith('3d_')) {
             const key = stype.slice(3);
             const ds = assignState.datasets[key];
-            if (!ds || !ds.currentPlane2D) return;
-            if (e.data.spectrum_index !== ds.currentSliceIndex) return;
-            if (e.data.contour_sign === 0) ds.currentPlane2D.cached_contour_pos = e.data;
-            else ds.currentPlane2D.cached_contour_neg = e.data;
+            if (!ds) return;
+            const targetSpec = (e.data.spectrum_index === -1) ? ds.maxProjPlane2D : ds.currentPlane2D;
+            if (!targetSpec) return;
+            if (e.data.spectrum_index !== -1 && e.data.spectrum_index !== ds.currentSliceIndex) return;
+            if (e.data.contour_sign === 0) targetSpec.cached_contour_pos = e.data;
+            else targetSpec.cached_contour_neg = e.data;
             if (assignState.active3dKey === key) {
                 render3dPlanePlot();
             }
@@ -962,22 +1010,26 @@ var mathTool = new ldwmath();
 
     function render3dPlanePlot() {
         const ds = assignState.active3dKey ? assignState.datasets[assignState.active3dKey] : null;
-        if (!assignState.plot3d || !ds || !ds.loaded || !ds.currentPlane2D) return;
+        if (!assignState.plot3d || !ds || !ds.loaded) return;
+        const spec3d = getActive3dDisplaySpec(ds);
+        if (!spec3d) return;
 
-        const list = [ds.currentPlane2D];
+        const list = [spec3d];
         const overlayCb = document.getElementById('check_overlay_hsqc_on_3d');
         const hsqc = assignState.datasets.hsqc;
         if (overlayCb && overlayCb.checked && hsqc.loaded && hsqc.specHN && hsqc.specHN.cached_contour_pos) {
             list.push(hsqc.specHN);
         }
-        renderSpectraToPlot(assignState.plot3d, list);
+        // Draw 2D HSQC (index 1) underneath first, then 3D contour (index 0) on top
+        const drawOrder = list.length === 2 ? [1, 0] : [0];
+        renderSpectraToPlot(assignState.plot3d, list, drawOrder);
         draw3dPeakSymbols();
     }
 
     function drawHsqcPeakSymbols() {
         if (!assignState.plotHsqc) return;
         const hsqc = assignState.datasets.hsqc;
-        if (!assignState.showPeakSymbols || !hsqc.peaks || hsqc.peaks.length === 0) {
+        if (!assignState.showPeakSymbols2D || !hsqc.peaks || hsqc.peaks.length === 0) {
             assignState.plotHsqc.add_extra_peaks([]);
             return;
         }
@@ -995,11 +1047,22 @@ var mathTool = new ldwmath();
     function draw3dPeakSymbols() {
         if (!assignState.plot3d) return;
         const ds = assignState.active3dKey ? assignState.datasets[assignState.active3dKey] : null;
-        if (!assignState.showPeakSymbols || !ds || !ds.peaks || ds.peaks.length === 0) {
+        if (!assignState.showPeakSymbols3D || !ds || !ds.peaks || ds.peaks.length === 0) {
             assignState.plot3d.add_extra_peaks([]);
             return;
         }
         const color = (document.getElementById('color_peak_symbol') || {}).value || '#00b4d8';
+        if (assignState.use3dMaxProjection) {
+            assignState.plot3d.add_extra_peaks(ds.peaks.map(p => ({
+                x: p.h_ppm,
+                y: p.n_ppm,
+                symbol: 'square',
+                color,
+                size: 5,
+                fill: false
+            })));
+            return;
+        }
         const curIdx = ds.currentSliceIndex;
         const markers = [];
         for (const p of ds.peaks) {
@@ -1033,23 +1096,38 @@ var mathTool = new ldwmath();
         updateControlsAvailability();
 
         const slider = document.getElementById('slice_slider_3d');
+        const prevBtn = document.getElementById('prev_slice_3d');
+        const nextBtn = document.getElementById('next_slice_3d');
         const info = document.getElementById('slice_info_3d');
         if (slider) {
             slider.min = 0;
             slider.max = Math.max(0, ds.thirdDimCount - 1);
             slider.value = ds.currentSliceIndex;
+            slider.disabled = assignState.use3dMaxProjection;
         }
+        if (prevBtn) prevBtn.disabled = assignState.use3dMaxProjection;
+        if (nextBtn) nextBtn.disabled = assignState.use3dMaxProjection;
         if (info) {
-            info.innerText = `${ds.label}: ${ds.currentSliceIndex + 1}/${ds.thirdDimCount} (${ds.cPpm.toFixed(3)} ppm)`;
+            info.innerText = assignState.use3dMaxProjection
+                ? `${ds.label}: Maximal Proj (all ${ds.thirdDimCount} slices)`
+                : `${ds.label}: ${ds.currentSliceIndex + 1}/${ds.thirdDimCount} (${ds.cPpm.toFixed(3)} ppm)`;
         }
 
+        const displaySpec = getActive3dDisplaySpec(ds);
         if (!assignState.plot3d) {
             initOrUpdate3dPlot();
         } else {
             render3dPlanePlot();
         }
-        if (!ds.currentPlane2D.cached_contour_pos || !ds.currentPlane2D.cached_contour_neg) {
+        if (displaySpec && (!displaySpec.cached_contour_pos || !displaySpec.cached_contour_neg)) {
             requestActive3dContours();
+        }
+    }
+
+    function toggle_3d_max_projection(checked) {
+        assignState.use3dMaxProjection = !!checked;
+        if (assignState.active3dKey && assignState.datasets[assignState.active3dKey]?.loaded) {
+            select_active_3d_slot(assignState.active3dKey);
         }
     }
 
@@ -1069,11 +1147,13 @@ var mathTool = new ldwmath();
         const slider = document.getElementById('slice_slider_3d');
         if (slider) slider.value = ds.currentSliceIndex;
         const info = document.getElementById('slice_info_3d');
-        if (info) {
+        if (info && !assignState.use3dMaxProjection) {
             info.innerText = `${ds.label}: ${ds.currentSliceIndex + 1}/${ds.thirdDimCount} (${ds.cPpm.toFixed(3)} ppm)`;
         }
-        requestActive3dContours();
-        draw3dPeakSymbols();
+        if (!assignState.use3dMaxProjection) {
+            requestActive3dContours();
+            draw3dPeakSymbols();
+        }
     }
 
     // -------------------------------------------------------------------------
@@ -1620,6 +1700,10 @@ var mathTool = new ldwmath();
                     if (applied.incH !== 0 || applied.incN !== 0) {
                         ds.currentPlane2D.cached_contour_pos = null;
                         ds.currentPlane2D.cached_contour_neg = null;
+                        if (ds.maxProjPlane2D) {
+                            ds.maxProjPlane2D.x_ppm_start += applied.incH;
+                            ds.maxProjPlane2D.y_ppm_start += applied.incN;
+                        }
                     }
                     ds.cPpm = extracted.cPpm;
                 }
@@ -1667,7 +1751,7 @@ var mathTool = new ldwmath();
         const targetN = inpN ? parseFloat(inpN.value) : ds.appliedShift.N;
         if (!Number.isFinite(targetH) || !Number.isFinite(targetN)) return;
 
-        global.AssignCalibration.applyCalibrationShiftTo3D(ds, targetH, targetN);
+        const applied = global.AssignCalibration.applyCalibrationShiftTo3D(ds, targetH, targetN);
         if (ds.loaded && ds.planes.length > 0) {
             const extracted = global.AssignCalibration.extract3DPlaneHN(
                 ds.planes, ds.dimMap, ds.currentSliceIndex, ds.currentPlane2D
@@ -1675,6 +1759,10 @@ var mathTool = new ldwmath();
             ds.currentPlane2D = extracted.planeSpec;
             ds.currentPlane2D.cached_contour_pos = null;
             ds.currentPlane2D.cached_contour_neg = null;
+            if (ds.maxProjPlane2D && (applied.incH !== 0 || applied.incN !== 0)) {
+                ds.maxProjPlane2D.x_ppm_start += applied.incH;
+                ds.maxProjPlane2D.y_ppm_start += applied.incN;
+            }
             ds.cPpm = extracted.cPpm;
         }
 
@@ -1690,7 +1778,7 @@ var mathTool = new ldwmath();
     function resetCalibrationShift(slotKey) {
         const ds = assignState.datasets[slotKey];
         if (!ds || (!ds.loaded && (!ds.peaks || ds.peaks.length === 0))) return;
-        global.AssignCalibration.applyCalibrationShiftTo3D(ds, 0, 0);
+        const applied = global.AssignCalibration.applyCalibrationShiftTo3D(ds, 0, 0);
         if (ds.loaded && ds.planes.length > 0) {
             const extracted = global.AssignCalibration.extract3DPlaneHN(
                 ds.planes, ds.dimMap, ds.currentSliceIndex, ds.currentPlane2D
@@ -1698,6 +1786,10 @@ var mathTool = new ldwmath();
             ds.currentPlane2D = extracted.planeSpec;
             ds.currentPlane2D.cached_contour_pos = null;
             ds.currentPlane2D.cached_contour_neg = null;
+            if (ds.maxProjPlane2D && (applied.incH !== 0 || applied.incN !== 0)) {
+                ds.maxProjPlane2D.x_ppm_start += applied.incH;
+                ds.maxProjPlane2D.y_ppm_start += applied.incN;
+            }
             ds.cPpm = extracted.cPpm;
         }
         ds.calibrationResult = null;
@@ -2230,6 +2322,14 @@ var mathTool = new ldwmath();
                 ds.currentPlane2D.cached_contour_pos = null;
                 ds.currentPlane2D.cached_contour_neg = null;
             }
+            if (ds.maxProjPlane2D) {
+                ds.maxProjPlane2D.spectrum_color = pPos;
+                ds.maxProjPlane2D.spectrum_color_negative = pNeg;
+                ds.maxProjPlane2D.levels = calculateLevels(ds.maxProjPlane2D.noise_level);
+                ds.maxProjPlane2D.negative_levels = calculateNegativeLevels(ds.maxProjPlane2D.noise_level);
+                ds.maxProjPlane2D.cached_contour_pos = null;
+                ds.maxProjPlane2D.cached_contour_neg = null;
+            }
         }
         requestActive3dContours();
     }
@@ -2250,11 +2350,17 @@ var mathTool = new ldwmath();
         }
     }
 
-    function toggle_peak_symbols_assign() {
-        assignState.showPeakSymbols = !assignState.showPeakSymbols;
-        const btn = document.getElementById('btn_toggle_peak_symbols_assign');
-        if (btn) btn.innerText = assignState.showPeakSymbols ? 'Hide Peak Symbols' : 'Show Peak Symbols';
+    function toggle_peak_symbols_2d() {
+        assignState.showPeakSymbols2D = !assignState.showPeakSymbols2D;
+        const btn = document.getElementById('btn_toggle_peak_symbols_2d');
+        if (btn) btn.innerText = assignState.showPeakSymbols2D ? 'Hide 2D Peaks' : 'Show 2D Peaks';
         drawHsqcPeakSymbols();
+    }
+
+    function toggle_peak_symbols_3d() {
+        assignState.showPeakSymbols3D = !assignState.showPeakSymbols3D;
+        const btn = document.getElementById('btn_toggle_peak_symbols_3d');
+        if (btn) btn.innerText = assignState.showPeakSymbols3D ? 'Hide 3D Peaks' : 'Show 3D Peaks';
         draw3dPeakSymbols();
     }
 
@@ -2339,7 +2445,19 @@ var mathTool = new ldwmath();
 
     document.addEventListener('DOMContentLoaded', () => {
         if (typeof $ !== 'undefined' && $('#navbar-placeholder').length) {
-            $('#navbar-placeholder').load('navbar.html');
+            $('#navbar-placeholder').load('navbar.html', () => {
+                if (!global.colmar1dSwitchUiMode && !global.colmarSwitchUiMode) {
+                    const cb = document.getElementById('navbar_windows_ui_checkbox');
+                    const lbl = document.getElementById('navbar_windows_ui_label');
+                    if (cb) { cb.checked = false; cb.disabled = true; }
+                    if (lbl) {
+                        lbl.style.color = '#888';
+                        lbl.style.opacity = '0.55';
+                        lbl.style.cursor = 'not-allowed';
+                        lbl.title = 'Windows UI is not available on this page.';
+                    }
+                }
+            });
         }
 
         if (global.Worker) {
@@ -2465,11 +2583,13 @@ var mathTool = new ldwmath();
     global.applyManualCalibration = applyManualCalibration;
     global.resetCalibrationShift = resetCalibrationShift;
     global.select_active_3d_slot = select_active_3d_slot;
+    global.toggle_3d_max_projection = toggle_3d_max_projection;
     global.refresh_3d_plane_view = render3dPlanePlot;
     global.update_all_contour_levels_assign = update_all_contour_levels_assign;
     global.reset_all_zoom_assign = reset_all_zoom_assign;
     global.pop_zoom_assign = pop_zoom_assign;
-    global.toggle_peak_symbols_assign = toggle_peak_symbols_assign;
+    global.toggle_peak_symbols_2d = toggle_peak_symbols_2d;
+    global.toggle_peak_symbols_3d = toggle_peak_symbols_3d;
     global.redraw_all_peak_symbols_assign = redraw_all_peak_symbols_assign;
     global.update_peaks_table_assign = update_peaks_table_assign;
     global.download_active_peaks_list = download_active_peaks_list;

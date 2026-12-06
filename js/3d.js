@@ -2821,7 +2821,19 @@ function set_loading_buttons_state(disabled) {
 document.addEventListener('DOMContentLoaded', function () {
 
     // Load navbar
-    $("#navbar-placeholder").load("navbar.html");
+    $("#navbar-placeholder").load("navbar.html", function () {
+        if (!window.colmar1dSwitchUiMode && !window.colmarSwitchUiMode) {
+            const cb = document.getElementById("navbar_windows_ui_checkbox");
+            const lbl = document.getElementById("navbar_windows_ui_label");
+            if (cb) { cb.checked = false; cb.disabled = true; }
+            if (lbl) {
+                lbl.style.color = "#888";
+                lbl.style.opacity = "0.55";
+                lbl.style.cursor = "not-allowed";
+                lbl.title = "Windows UI is not available on this page.";
+            }
+        }
+    });
 
     // Initialize Worker
     if (window.Worker) {

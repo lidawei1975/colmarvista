@@ -156,24 +156,40 @@
             cursor: not-allowed;
         }
         .plots-side-by-side {
-            display: flex;
-            flex-direction: row;
+            display: grid;
+            grid-template-columns: repeat(2, auto);
+            grid-template-rows: auto auto;
             gap: 16px;
-            flex-wrap: wrap;
             justify-content: center;
-            align-items: flex-start;
+            align-items: start;
+        }
+        @media (max-width: 1380px) {
+            .plots-side-by-side {
+                grid-template-columns: auto;
+                grid-template-rows: auto;
+            }
         }
         .plot-panel {
-            display: flex;
-            flex-direction: column;
-            align-items: center;
+            display: grid;
+            grid-template-rows: subgrid;
+            grid-row: span 2;
+            justify-items: center;
             border: 1px solid #cbd5e1;
             border-radius: 8px;
             padding: 10px;
             background: #fff;
         }
+        .plot-panel-header {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: flex-start;
+            width: 100%;
+            min-height: 92px;
+            box-sizing: border-box;
+        }
         .plot-panel h4 {
-            margin: 4px 0 8px 0;
+            margin: 4px 0 6px 0;
             color: #1e293b;
         }
         .assign-table {
@@ -430,7 +446,8 @@
                 <div style="margin-bottom: 14px; text-align: center; background: #f1f5f9; padding: 10px; border-radius: 6px; font-size: 13px;">
                     <button type="button" onclick="reset_all_zoom_assign()">Reset Zoom</button>
                     <button type="button" onclick="pop_zoom_assign()">Zoom Back</button>
-                    <button type="button" id="btn_toggle_peak_symbols_assign" onclick="toggle_peak_symbols_assign()">Hide Peak Symbols</button>
+                    <button type="button" id="btn_toggle_peak_symbols_2d" onclick="toggle_peak_symbols_2d()">Hide 2D Peaks</button>
+                    <button type="button" id="btn_toggle_peak_symbols_3d" onclick="toggle_peak_symbols_3d()">Hide 3D Peaks</button>
                     <label style="margin-left: 10px; font-weight: bold;">Lowest level (× noise):</label>
                     <input type="number" id="contour_start_multiplier" value="6.0" step="0.5" style="width: 55px;">
                     <label style="margin-left: 8px; font-weight: bold;">Scale factor:</label>
@@ -458,9 +475,11 @@
                 <div class="plots-side-by-side">
                     <!-- Left: 2D HSQC -->
                     <div class="plot-panel" id="panel_hsqc_plot">
-                        <h4>2D <sup>1</sup>H–<sup>15</sup>N HSQC</h4>
-                        <div style="margin-bottom: 6px; font-size: 12px; color: #475569;" id="hsqc_plot_subtitle">
-                            Waiting for 2D HSQC...
+                        <div class="plot-panel-header">
+                            <h4>2D <sup>1</sup>H–<sup>15</sup>N HSQC</h4>
+                            <div style="margin-bottom: 6px; font-size: 12px; color: #475569;" id="hsqc_plot_subtitle">
+                                Waiting for 2D HSQC...
+                            </div>
                         </div>
                         <div id="vis_parent_hsqc" class="resizable"
                             style="position: relative; width: 640px; height: 640px; border: 1px solid #ccc;">
@@ -479,19 +498,25 @@
 
                     <!-- Right: Active 3D (1H, 15N) Plane -->
                     <div class="plot-panel" id="panel_3d_plot">
-                        <h4>3D (<sup>1</sup>H, <sup>15</sup>N) Plane at <sup>13</sup>C Slice</h4>
-                        <div class="active-3d-tabs" id="active_3d_tabs">
-                            <button type="button" class="tab-3d-btn" data-slot="hnca" onclick="select_active_3d_slot('hnca')" disabled>HNCA</button>
-                            <button type="button" class="tab-3d-btn" data-slot="hncoca" onclick="select_active_3d_slot('hncoca')" disabled>HN(CO)CA</button>
-                            <button type="button" class="tab-3d-btn" data-slot="hnco" onclick="select_active_3d_slot('hnco')" disabled>HNCO</button>
-                            <button type="button" class="tab-3d-btn" data-slot="hncaco" onclick="select_active_3d_slot('hncaco')" disabled>HN(CA)CO</button>
-                        </div>
-                        <div id="slice_control_3d_assign" style="margin-bottom: 6px; font-size: 12px; text-align: center;">
-                            <label for="slice_slider_3d" style="font-weight: bold;">3rd Dim (<sup>13</sup>C) Plane:</label>
-                            <button type="button" id="prev_slice_3d">&lt;</button>
-                            <input type="range" id="slice_slider_3d" min="0" max="0" value="0" style="width: 220px; vertical-align: middle;">
-                            <button type="button" id="next_slice_3d">&gt;</button>
-                            <span id="slice_info_3d" style="font-weight: bold; margin-left: 6px;">-</span>
+                        <div class="plot-panel-header">
+                            <h4>3D (<sup>1</sup>H, <sup>15</sup>N) Plane / 2D Maximal Projection</h4>
+                            <div class="active-3d-tabs" id="active_3d_tabs">
+                                <button type="button" class="tab-3d-btn" data-slot="hnca" onclick="select_active_3d_slot('hnca')" disabled>HNCA</button>
+                                <button type="button" class="tab-3d-btn" data-slot="hncoca" onclick="select_active_3d_slot('hncoca')" disabled>HN(CO)CA</button>
+                                <button type="button" class="tab-3d-btn" data-slot="hnco" onclick="select_active_3d_slot('hnco')" disabled>HNCO</button>
+                                <button type="button" class="tab-3d-btn" data-slot="hncaco" onclick="select_active_3d_slot('hncaco')" disabled>HN(CA)CO</button>
+                                <label style="margin-left: 8px; font-size: 12px; font-weight: bold; cursor: pointer; display: inline-flex; align-items: center; gap: 4px; color: #0f766e;">
+                                    <input type="checkbox" id="check_3d_max_projection" onchange="toggle_3d_max_projection(this.checked)">
+                                    2D Maximal Proj
+                                </label>
+                            </div>
+                            <div id="slice_control_3d_assign" style="margin-bottom: 4px; font-size: 12px; text-align: center;">
+                                <label for="slice_slider_3d" style="font-weight: bold;">3rd Dim (<sup>13</sup>C) Plane:</label>
+                                <button type="button" id="prev_slice_3d">&lt;</button>
+                                <input type="range" id="slice_slider_3d" min="0" max="0" value="0" style="width: 190px; vertical-align: middle;">
+                                <button type="button" id="next_slice_3d">&gt;</button>
+                                <span id="slice_info_3d" style="font-weight: bold; margin-left: 6px;">-</span>
+                            </div>
                         </div>
                         <div id="vis_parent_3d" class="resizable"
                             style="position: relative; width: 640px; height: 640px; border: 1px solid #ccc;">
