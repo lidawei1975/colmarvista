@@ -33,12 +33,23 @@ var mathTool = new ldwmath();
         wasm2dRunner: null,
         groundTruth: [],
         groundTruthFileName: '',
-        groundTruthAppliedShift: { H: 0, N: 0 },
+        groundTruthAppliedShift: { H: 0, N: 0, C: 0 },
         groundTruthCalibrationResult: null,
+        groundTruthCCalibrationResult: null,
         showGroundTruth: true,
         showPeakSymbols2D: true,
         showPeakSymbols3D: true,
         use3dMaxProjection: false,
+        assignmentView: {
+            visible: false,
+            windowStart: 0,
+            windowSize: 10,
+            cDomain: null,
+            cFullDomain: null,
+            coDomain: null,
+            coFullDomain: null,
+            residues: []
+        },
         isSyncingPlots: false,
         isDeconvolving: false,
         wasmMsgTimer: null,
@@ -209,6 +220,13 @@ var mathTool = new ldwmath();
         const gtToggleBtn = document.getElementById('btn_toggle_ground_truth');
         if (gtToggleBtn) {
             gtToggleBtn.disabled = !(assignState.groundTruth && assignState.groundTruth.length > 0);
+        }
+
+        const anyCStripLoaded = ['hnca', 'hncoca', 'hncaco', 'hnco'].some(k => assignState.datasets[k].loaded);
+        const has3dPeaksForStrip = ['hnca', 'hncoca', 'hncaco', 'hnco'].some(k => assignState.datasets[k].peaks.length > 0);
+        const showAssignBtn = document.getElementById('btn_show_assignment');
+        if (showAssignBtn) {
+            showAssignBtn.disabled = !anyCStripLoaded || !(gtHasHN || hsqcHasPeaks || has3dPeaksForStrip) || assignState.isDeconvolving;
         }
 
         const mainArea = document.getElementById('main_plot_area');
@@ -482,6 +500,9 @@ var mathTool = new ldwmath();
             if (hadPreloadedPeaks) {
                 run_auto_calibration_all(false);
             } else {
+                if ((slotKey === 'hnca' || slotKey === 'hncoca' || slotKey === 'hncaco' || slotKey === 'hnco') && assignState.groundTruth.length > 0) {
+                    calibrateGroundTruthCVs3D();
+                }
                 refreshCalibrationSummaryTable();
                 update_peaks_table_assign();
             }
@@ -1204,10 +1225,16 @@ var mathTool = new ldwmath();
                 raw_n_ppm: n_ppm,
                 ca_prev,
                 ca,
+                raw_ca_prev: ca_prev,
+                raw_ca: ca,
                 cb_prev,
                 cb,
+                raw_cb_prev: cb_prev,
+                raw_cb: cb,
                 co_prev,
-                co
+                co,
+                raw_co_prev: co_prev,
+                raw_co: co
             });
         }
 
@@ -1280,50 +1307,79 @@ var mathTool = new ldwmath();
             return;
         }
         const hnCount = entries.filter(e => Number.isFinite(e.h_ppm) && Number.isFinite(e.n_ppm)).length;
-        const sh = assignState.groundTruthAppliedShift || { H: 0, N: 0 };
-        const hasShift = Math.abs(sh.H) > 1e-6 || Math.abs(sh.N) > 1e-6;
+        const sh = assignState.groundTruthAppliedShift || { H: 0, N: 0, C: 0 };
+        const hasShift = Math.abs(sh.H) > 1e-6 || Math.abs(sh.N) > 1e-6 || Math.abs(sh.C || 0) > 1e-6;
         const shiftSuffix = hasShift
-            ? ` [Δ1H=${sh.H >= 0 ? '+' : ''}${sh.H.toFixed(4)}, Δ15N=${sh.N >= 0 ? '+' : ''}${sh.N.toFixed(4)}]`
+            ? ` [Δ1H=${sh.H >= 0 ? '+' : ''}${sh.H.toFixed(4)}, Δ15N=${sh.N >= 0 ? '+' : ''}${sh.N.toFixed(4)}, Δ13C=${(sh.C || 0) >= 0 ? '+' : ''}${(sh.C || 0).toFixed(4)}]`
             : '';
         statusEl.style.color = hnCount > 0 ? '#0f766e' : '#b45309';
         statusEl.innerText = `${assignState.groundTruthFileName || 'Ground Truth'}: ${entries.length} residues (${hnCount} with H/N)${shiftSuffix}`;
     }
 
+    function calibrateGroundTruthCVs3D(options = {}) {
+        const gtList = assignState.groundTruth || [];
+        if (gtList.length === 0) return false;
+        const maxDeltaC = Number.isFinite(options.maxDeltaC)
+            ? options.maxDeltaC
+            : (parseFloat((document.getElementById('input_max_delta_c') || {}).value) || 5.0);
+
+        const resC = global.AssignCalibration.computeGroundTruthCCalibration(gtList, assignState.datasets, {
+            maxDeltaC
+        });
+        assignState.groundTruthCCalibrationResult = resC;
+
+        if (resC.success) {
+            const cur = assignState.groundTruthAppliedShift || { H: 0, N: 0, C: 0 };
+            const targetC = (cur.C || 0) + resC.deltaC;
+            global.AssignCalibration.applyCalibrationShiftToGroundTruth(
+                assignState.groundTruth, assignState.groundTruthAppliedShift, cur.H || 0, cur.N || 0, targetC
+            );
+            const rmsdStr = Number.isFinite(resC.rmsdC) ? ` (RMSD: ${resC.rmsdC.toFixed(4)} ppm)` : ` via ${resC.method}`;
+            appendAssignLog(`[calib] Ground Truth 13C: matched ${resC.matchedCount}/${resC.totalPairs} -> Δ13C=${targetC.toFixed(4)} ppm${rmsdStr}`);
+            updateGroundTruthStatusText();
+            refreshOpenAssignmentCrossSections();
+            return true;
+        }
+        return false;
+    }
+
     function calibrateGroundTruthAgainstHsqc(options = {}) {
         const hsqc = assignState.datasets.hsqc;
         const gtHN = (assignState.groundTruth || []).filter(e => Number.isFinite(e.h_ppm) && Number.isFinite(e.n_ppm));
-        if (!hsqc.peaks || hsqc.peaks.length === 0 || gtHN.length === 0) {
-            return false;
+        let calibratedHN = false;
+        if (hsqc.peaks && hsqc.peaks.length > 0 && gtHN.length > 0) {
+            const maxDeltaH = Number.isFinite(options.maxDeltaH) ? options.maxDeltaH : (parseFloat((document.getElementById('input_max_delta_h') || {}).value) || 0.5);
+            const maxDeltaN = Number.isFinite(options.maxDeltaN) ? options.maxDeltaN : (parseFloat((document.getElementById('input_max_delta_n') || {}).value) || 3.0);
+
+            const res = global.AssignCalibration.computeHNCalibration(hsqc.peaks, gtHN, {
+                maxDeltaH,
+                maxDeltaN,
+                skipClustering: true
+            });
+            assignState.groundTruthCalibrationResult = res;
+
+            if (res.success) {
+                const cur = assignState.groundTruthAppliedShift || { H: 0, N: 0, C: 0 };
+                const targetH = cur.H + res.deltaH;
+                const targetN = cur.N + res.deltaN;
+                global.AssignCalibration.applyCalibrationShiftToGroundTruth(
+                    assignState.groundTruth, assignState.groundTruthAppliedShift, targetH, targetN, cur.C || 0
+                );
+                appendAssignLog(
+                    `[calib] Ground Truth H/N: matched ${res.matchedCount}/${res.totalStrips} -> ` +
+                    `Δ1H=${targetH.toFixed(4)} ppm, Δ15N=${targetN.toFixed(4)} ppm ` +
+                    `(RMSD: ${res.rmsdH.toFixed(4)} / ${res.rmsdN.toFixed(4)} ppm)`
+                );
+                updateGroundTruthStatusText();
+                drawGroundTruthLabelsOnHsqc();
+                calibratedHN = true;
+            } else {
+                appendAssignLog(`[calib-warn] Ground Truth H/N: ${res.reason}`);
+            }
         }
 
-        const maxDeltaH = Number.isFinite(options.maxDeltaH) ? options.maxDeltaH : (parseFloat((document.getElementById('input_max_delta_h') || {}).value) || 0.5);
-        const maxDeltaN = Number.isFinite(options.maxDeltaN) ? options.maxDeltaN : (parseFloat((document.getElementById('input_max_delta_n') || {}).value) || 3.0);
-
-        const res = global.AssignCalibration.computeHNCalibration(hsqc.peaks, gtHN, {
-            maxDeltaH,
-            maxDeltaN,
-            skipClustering: true
-        });
-        assignState.groundTruthCalibrationResult = res;
-
-        if (res.success) {
-            const cur = assignState.groundTruthAppliedShift || { H: 0, N: 0 };
-            const targetH = cur.H + res.deltaH;
-            const targetN = cur.N + res.deltaN;
-            global.AssignCalibration.applyCalibrationShiftToGroundTruth(
-                assignState.groundTruth, assignState.groundTruthAppliedShift, targetH, targetN
-            );
-            appendAssignLog(
-                `[calib] Ground Truth: matched ${res.matchedCount}/${res.totalStrips} -> ` +
-                `Δ1H=${targetH.toFixed(4)} ppm, Δ15N=${targetN.toFixed(4)} ppm ` +
-                `(RMSD: ${res.rmsdH.toFixed(4)} / ${res.rmsdN.toFixed(4)} ppm)`
-            );
-            updateGroundTruthStatusText();
-            drawGroundTruthLabelsOnHsqc();
-            return true;
-        }
-        appendAssignLog(`[calib-warn] Ground Truth: ${res.reason}`);
-        return false;
+        const calibratedC = calibrateGroundTruthCVs3D(options);
+        return calibratedHN || calibratedC;
     }
 
     async function loadGroundTruthFile(file, options = {}) {
@@ -1336,21 +1392,22 @@ var mathTool = new ldwmath();
             }
             assignState.groundTruth = parsed.entries;
             assignState.groundTruthFileName = file.name;
-            assignState.groundTruthAppliedShift = { H: 0, N: 0 };
+            assignState.groundTruthAppliedShift = { H: 0, N: 0, C: 0 };
             assignState.groundTruthCalibrationResult = null;
+            assignState.groundTruthCCalibrationResult = null;
 
             updateGroundTruthStatusText();
             appendAssignLog(`[gt] Loaded ${parsed.entries.length} residues (${parsed.hsqcCount} HSQC H/N peaks) from ${file.name}`);
 
             let calibratedGt = false;
-            if (!options.skipAutoCalibrate && parsed.hsqcCount > 0 && assignState.datasets.hsqc.peaks.length > 0) {
+            if (!options.skipAutoCalibrate && parsed.hsqcCount > 0) {
                 calibratedGt = calibrateGroundTruthAgainstHsqc();
                 if (calibratedGt) {
                     const statusEl = document.getElementById('calibration_status_msg');
                     if (statusEl) {
                         const sh = assignState.groundTruthAppliedShift;
                         statusEl.style.color = '#15803d';
-                        statusEl.innerText = `Automatically calibrated Ground Truth (${sh.H >= 0 ? '+' : ''}${sh.H.toFixed(4)} 1H, ${sh.N >= 0 ? '+' : ''}${sh.N.toFixed(4)} 15N ppm) with respect to 2D HSQC.`;
+                        statusEl.innerText = `Automatically calibrated Ground Truth (${sh.H >= 0 ? '+' : ''}${sh.H.toFixed(4)} 1H, ${sh.N >= 0 ? '+' : ''}${sh.N.toFixed(4)} 15N, ${(sh.C || 0) >= 0 ? '+' : ''}${(sh.C || 0).toFixed(4)} 13C ppm).`;
                     }
                 }
             }
@@ -1365,6 +1422,7 @@ var mathTool = new ldwmath();
             updateControlsAvailability();
             refreshCalibrationSummaryTable();
             drawGroundTruthLabelsOnHsqc();
+            refreshOpenAssignmentCrossSections();
         } catch (err) {
             appendAssignLog(`[gt-error] ${file.name}: ${err.message}`);
             if (!options.suppressAlerts) {
@@ -2040,24 +2098,35 @@ var mathTool = new ldwmath();
         refreshCalibrationSummaryTable();
         update_peaks_table_assign();
         updateControlsAvailability();
+        refreshOpenAssignmentCrossSections();
+    }
+
+    function refreshOpenAssignmentCrossSections() {
+        if (!assignState.assignmentView || !assignState.assignmentView.visible) return;
+        buildAssignmentCrossSections();
+        render_assignment_cross_sections();
     }
 
     function applyManualCalibration(slotKey) {
         if (slotKey === 'gt') {
             if (!assignState.groundTruth || assignState.groundTruth.length === 0) return;
+            const sh = assignState.groundTruthAppliedShift || { H: 0, N: 0, C: 0 };
             const inpH = document.getElementById('manual_dh_gt');
             const inpN = document.getElementById('manual_dn_gt');
-            const targetH = inpH ? parseFloat(inpH.value) : assignState.groundTruthAppliedShift.H;
-            const targetN = inpN ? parseFloat(inpN.value) : assignState.groundTruthAppliedShift.N;
-            if (!Number.isFinite(targetH) || !Number.isFinite(targetN)) return;
+            const inpC = document.getElementById('manual_dc_gt');
+            const targetH = inpH ? parseFloat(inpH.value) : sh.H;
+            const targetN = inpN ? parseFloat(inpN.value) : sh.N;
+            const targetC = inpC ? parseFloat(inpC.value) : (sh.C || 0);
+            if (!Number.isFinite(targetH) || !Number.isFinite(targetN) || !Number.isFinite(targetC)) return;
 
             global.AssignCalibration.applyCalibrationShiftToGroundTruth(
-                assignState.groundTruth, assignState.groundTruthAppliedShift, targetH, targetN
+                assignState.groundTruth, assignState.groundTruthAppliedShift, targetH, targetN, targetC
             );
-            appendAssignLog(`[calib] Ground Truth manual shift: Δ1H=${targetH.toFixed(4)} ppm, Δ15N=${targetN.toFixed(4)} ppm`);
+            appendAssignLog(`[calib] Ground Truth manual shift: Δ1H=${targetH.toFixed(4)}, Δ15N=${targetN.toFixed(4)}, Δ13C=${targetC.toFixed(4)} ppm`);
             updateGroundTruthStatusText();
             drawGroundTruthLabelsOnHsqc();
             refreshCalibrationSummaryTable();
+            refreshOpenAssignmentCrossSections();
             return;
         }
         const ds = assignState.datasets[slotKey];
@@ -2090,19 +2159,22 @@ var mathTool = new ldwmath();
         }
         refreshCalibrationSummaryTable();
         update_peaks_table_assign();
+        refreshOpenAssignmentCrossSections();
     }
 
     function resetCalibrationShift(slotKey) {
         if (slotKey === 'gt') {
             if (!assignState.groundTruth || assignState.groundTruth.length === 0) return;
             global.AssignCalibration.applyCalibrationShiftToGroundTruth(
-                assignState.groundTruth, assignState.groundTruthAppliedShift, 0, 0
+                assignState.groundTruth, assignState.groundTruthAppliedShift, 0, 0, 0
             );
             assignState.groundTruthCalibrationResult = null;
-            appendAssignLog('[calib] Ground Truth shift reset to 0.0000 / 0.0000 ppm');
+            assignState.groundTruthCCalibrationResult = null;
+            appendAssignLog('[calib] Ground Truth shifts reset to 0.0000 / 0.0000 / 0.0000 ppm');
             updateGroundTruthStatusText();
             drawGroundTruthLabelsOnHsqc();
             refreshCalibrationSummaryTable();
+            refreshOpenAssignmentCrossSections();
             return;
         }
         const ds = assignState.datasets[slotKey];
@@ -2131,6 +2203,7 @@ var mathTool = new ldwmath();
         }
         refreshCalibrationSummaryTable();
         update_peaks_table_assign();
+        refreshOpenAssignmentCrossSections();
     }
 
     function refreshCalibrationSummaryTable() {
@@ -2178,6 +2251,7 @@ var mathTool = new ldwmath();
                 <td>${matchText}</td>
                 <td style="font-family:Consolas, monospace;">${hasAny ? dhVal : '-'}</td>
                 <td style="font-family:Consolas, monospace;">${hasAny ? dnVal : '-'}</td>
+                <td style="font-family:Consolas, monospace;">${hasAny ? '0.0000' : '-'}</td>
                 <td style="font-family:Consolas, monospace;">${rmsdText}</td>
                 <td>${manualCell}</td>
             `;
@@ -2187,28 +2261,35 @@ var mathTool = new ldwmath();
         const gtList = assignState.groundTruth || [];
         const hasGt = gtList.length > 0;
         const gtHNCount = gtList.filter(e => Number.isFinite(e.h_ppm) && Number.isFinite(e.n_ppm)).length;
-        const gtShift = assignState.groundTruthAppliedShift || { H: 0, N: 0 };
+        const gtShift = assignState.groundTruthAppliedShift || { H: 0, N: 0, C: 0 };
         const gtCal = assignState.groundTruthCalibrationResult;
+        const gtCalC = assignState.groundTruthCCalibrationResult;
         const canManualGt = hasGt && gtHNCount > 0;
-        const gtMatchText = gtCal
-            ? (gtCal.success ? `${gtCal.matchedCount}/${gtCal.totalStrips}` : gtCal.reason)
-            : '-';
-        const gtRmsdText = (gtCal && gtCal.success)
-            ? `${gtCal.rmsdH.toFixed(4)} / ${gtCal.rmsdN.toFixed(4)}`
-            : '-';
+        const matchParts = [];
+        if (gtCal) matchParts.push(gtCal.success ? `H/N:${gtCal.matchedCount}/${gtCal.totalStrips}` : gtCal.reason);
+        if (gtCalC) matchParts.push(gtCalC.success ? `C:${gtCalC.matchedCount}` : 'C:-');
+        const gtMatchText = matchParts.length > 0 ? matchParts.join(' | ') : '-';
+        const rmsdParts = [];
+        if (gtCal && gtCal.success) rmsdParts.push(`${gtCal.rmsdH.toFixed(4)} / ${gtCal.rmsdN.toFixed(4)}`);
+        else rmsdParts.push('- / -');
+        if (gtCalC && gtCalC.success && Number.isFinite(gtCalC.rmsdC)) rmsdParts.push(gtCalC.rmsdC.toFixed(4));
+        else rmsdParts.push('-');
+        const gtRmsdText = (gtCal && gtCal.success) || (gtCalC && gtCalC.success) ? rmsdParts.join(' / ') : '-';
         const gtTr = document.createElement('tr');
         gtTr.innerHTML = `
             <td style="font-weight:bold; text-align:left;">Ground Truth</td>
-            <td>${hasGt ? (assignState.groundTruthFileName || 'H / N table') : '-'}</td>
+            <td>${hasGt ? (assignState.groundTruthFileName || 'H / N / C table') : '-'}</td>
             <td>${hasGt ? `${gtHNCount} / ${gtList.length}` : '-'}</td>
             <td>${gtMatchText}</td>
             <td style="font-family:Consolas, monospace;">${canManualGt ? gtShift.H.toFixed(4) : '-'}</td>
             <td style="font-family:Consolas, monospace;">${canManualGt ? gtShift.N.toFixed(4) : '-'}</td>
+            <td style="font-family:Consolas, monospace;">${canManualGt ? (gtShift.C || 0).toFixed(4) : '-'}</td>
             <td style="font-family:Consolas, monospace;">${gtRmsdText}</td>
             <td>
-                <div style="display:inline-flex; gap:4px; align-items:center;">
-                    <input type="number" id="manual_dh_gt" value="${gtShift.H.toFixed(4)}" step="0.005" style="width:65px; font-size:12px;" ${canManualGt ? '' : 'disabled'} title="Total Δ1H (ppm)">
-                    <input type="number" id="manual_dn_gt" value="${gtShift.N.toFixed(4)}" step="0.05" style="width:65px; font-size:12px;" ${canManualGt ? '' : 'disabled'} title="Total Δ15N (ppm)">
+                <div style="display:inline-flex; gap:4px; align-items:center; flex-wrap:wrap; justify-content:center;">
+                    <input type="number" id="manual_dh_gt" value="${gtShift.H.toFixed(4)}" step="0.005" style="width:62px; font-size:12px;" ${canManualGt ? '' : 'disabled'} title="Total Δ1H (ppm)">
+                    <input type="number" id="manual_dn_gt" value="${gtShift.N.toFixed(4)}" step="0.05" style="width:62px; font-size:12px;" ${canManualGt ? '' : 'disabled'} title="Total Δ15N (ppm)">
+                    <input type="number" id="manual_dc_gt" value="${(gtShift.C || 0).toFixed(4)}" step="0.05" style="width:62px; font-size:12px;" ${canManualGt ? '' : 'disabled'} title="Total Δ13C (ppm)">
                     <button type="button" onclick="applyManualCalibration('gt')" style="font-size:11px; padding:2px 6px;" ${canManualGt ? '' : 'disabled'}>Set</button>
                     <button type="button" onclick="resetCalibrationShift('gt')" style="font-size:11px; padding:2px 6px;" ${canManualGt ? '' : 'disabled'}>Reset</button>
                 </div>
@@ -2773,6 +2854,656 @@ var mathTool = new ldwmath();
         drawGroundTruthLabelsOnHsqc();
     }
 
+    // -------------------------------------------------------------------------
+    // 1D 13C Assignment Cross Sections (HNCA & HN(CO)CA Sliding Strip Viewer)
+    // -------------------------------------------------------------------------
+
+    function buildAssignmentResidueTargets() {
+        const cal = global.AssignCalibration;
+        const hsqc = assignState.datasets.hsqc;
+        const hsqcPeaks = (hsqc && Array.isArray(hsqc.peaks)) ? hsqc.peaks : [];
+        const gtEntries = (assignState.groundTruth || []).filter(
+            e => Number.isFinite(e.h_ppm) && Number.isFinite(e.n_ppm)
+        );
+
+        if (gtEntries.length > 0) {
+            return gtEntries
+                .slice()
+                .sort((a, b) => a.index - b.index)
+                .map(e => {
+                    const matchedHsqc = cal.findNearestPeakHN(hsqcPeaks, e.h_ppm, e.n_ppm, 0.03, 0.30);
+                    return {
+                        label: e.label || `${e.index}${e.aa || ''}`,
+                        index: e.index,
+                        aa: e.aa || '',
+                        hsqcH: matchedHsqc ? matchedHsqc.h_ppm : e.h_ppm,
+                        hsqcN: matchedHsqc ? matchedHsqc.n_ppm : e.n_ppm,
+                        hsqcMatched: !!matchedHsqc,
+                        gtH: e.h_ppm,
+                        gtN: e.n_ppm,
+                        gtCa: Number.isFinite(e.ca) ? e.ca : null,
+                        gtCaPrev: Number.isFinite(e.ca_prev) ? e.ca_prev : null,
+                        gtCo: Number.isFinite(e.co) ? e.co : null,
+                        gtCoPrev: Number.isFinite(e.co_prev) ? e.co_prev : null
+                    };
+                });
+        }
+
+        if (hsqcPeaks.length > 0) {
+            return hsqcPeaks.map((p, idx) => ({
+                label: `#${p.index || (idx + 1)}`,
+                index: p.index || (idx + 1),
+                aa: '',
+                hsqcH: p.h_ppm,
+                hsqcN: p.n_ppm,
+                hsqcMatched: true,
+                gtH: p.h_ppm,
+                gtN: p.n_ppm,
+                gtCa: null,
+                gtCaPrev: null,
+                gtCo: null,
+                gtCoPrev: null
+            }));
+        }
+
+        const combined3d = [
+            ...(assignState.datasets.hnca.peaks || []),
+            ...(assignState.datasets.hncoca.peaks || []),
+            ...(assignState.datasets.hncaco.peaks || []),
+            ...(assignState.datasets.hnco.peaks || [])
+        ];
+        const strips = cal.cluster3DPeaksToStrips(combined3d, 0.02, 0.20);
+        return strips.map((s, idx) => ({
+            label: `Strip ${idx + 1}`,
+            index: idx + 1,
+            aa: '',
+            hsqcH: s.h,
+            hsqcN: s.n,
+            hsqcMatched: false,
+            gtH: s.h,
+            gtN: s.n,
+            gtCa: null,
+            gtCaPrev: null,
+            gtCo: null,
+            gtCoPrev: null
+        }));
+    }
+
+    function extractDualTracesForSpectrum(ds, target) {
+        if (!ds || !ds.loaded || !ds.planes || ds.planes.length === 0) return null;
+        const cal = global.AssignCalibration;
+        const hsqcTrace = cal.extract1DTraceCAtHN(ds.planes, ds.dimMap, target.hsqcH, target.hsqcN);
+        const best3dPeak = cal.findNearestPeakHN(ds.peaks, target.hsqcH, target.hsqcN, 0.03, 0.30);
+        let peak3dTrace = null;
+        if (best3dPeak) {
+            peak3dTrace = cal.extract1DTraceCAtHN(ds.planes, ds.dimMap, best3dPeak.h_ppm, best3dPeak.n_ppm);
+            if (peak3dTrace) {
+                peak3dTrace.peakH = best3dPeak.h_ppm;
+                peak3dTrace.peakN = best3dPeak.n_ppm;
+                peak3dTrace.peakC = best3dPeak.c_ppm;
+            }
+        }
+        if (!hsqcTrace && !peak3dTrace) return null;
+        return { hsqcTrace, peak3dTrace };
+    }
+
+    function estimateRobustTraceNoise(residues, key, fallbackNoise) {
+        const samples = [];
+        for (const item of (residues || [])) {
+            const pack = item ? item[key] : null;
+            const tr = pack ? (pack.peak3dTrace || pack.hsqcTrace) : null;
+            if (!tr || !tr.points || tr.points.length < 8) continue;
+            const absVals = tr.points.map(p => Math.abs(p.value)).filter(Number.isFinite).sort((a, b) => a - b);
+            if (absVals.length >= 8) {
+                const med = absVals[Math.floor(absVals.length * 0.5)];
+                if (med > 0) samples.push(med * 1.4826);
+            }
+        }
+        if (samples.length === 0) return Math.max(fallbackNoise || 1e-6, 1e-12);
+        samples.sort((a, b) => a - b);
+        const robust = samples[Math.floor(samples.length * 0.5)];
+        return Math.max(robust, fallbackNoise || 0, 1e-12);
+    }
+
+    function buildAssignmentCrossSections() {
+        const targets = buildAssignmentResidueTargets();
+        const stripKeys = ['hnca', 'hncoca', 'hncaco', 'hnco'];
+        const dsMap = {};
+        for (const k of stripKeys) dsMap[k] = assignState.datasets[k];
+
+        let caMin = Infinity, caMax = -Infinity;
+        let coMin = Infinity, coMax = -Infinity;
+
+        const residues = targets.map(t => {
+            const out = { ...t };
+            for (const k of stripKeys) {
+                const pack = extractDualTracesForSpectrum(dsMap[k], t);
+                out[k] = pack;
+                if (!pack) continue;
+                const isCo = (k === 'hncaco' || k === 'hnco');
+                for (const tr of [pack.hsqcTrace, pack.peak3dTrace]) {
+                    if (!tr) continue;
+                    if (isCo) {
+                        if (tr.cMin < coMin) coMin = tr.cMin;
+                        if (tr.cMax > coMax) coMax = tr.cMax;
+                    } else {
+                        if (tr.cMin < caMin) caMin = tr.cMin;
+                        if (tr.cMax > caMax) caMax = tr.cMax;
+                    }
+                }
+            }
+            return out;
+        });
+
+        // Apply robust volume noise estimate so plane-0 artifacts never distort SNR scaling
+        for (const k of stripKeys) {
+            const ds = dsMap[k];
+            const fallback = (ds && ds.planes && ds.planes[0]) ? ds.planes[0].noise_level : 1e-6;
+            const noise = estimateRobustTraceNoise(residues, k, fallback);
+            for (const r of residues) {
+                if (r[k]) {
+                    if (r[k].hsqcTrace) r[k].hsqcTrace.noise = noise;
+                    if (r[k].peak3dTrace) r[k].peak3dTrace.noise = noise;
+                }
+            }
+        }
+
+        const av = assignState.assignmentView;
+        av.residues = residues;
+        if (Number.isFinite(caMin) && Number.isFinite(caMax)) {
+            av.cFullDomain = [caMax, caMin];
+            if (!av.cDomain) av.cDomain = av.cFullDomain.slice();
+        } else {
+            av.cFullDomain = [75, 40];
+            av.cDomain = [75, 40];
+        }
+        if (Number.isFinite(coMin) && Number.isFinite(coMax)) {
+            av.coFullDomain = [coMax, coMin];
+            if (!av.coDomain) av.coDomain = av.coFullDomain.slice();
+        } else {
+            av.coFullDomain = [185, 165];
+            av.coDomain = [185, 165];
+        }
+
+        const maxStart = Math.max(0, residues.length - av.windowSize);
+        av.windowStart = Math.max(0, Math.min(av.windowStart, maxStart));
+        return residues;
+    }
+
+    function getScaledTracePoints(traceObj, useSnr) {
+        if (!traceObj || !traceObj.points) return [];
+        const denom = useSnr ? Math.max(traceObj.noise || 1e-6, 1e-12) : 1.0;
+        if (denom === 1.0) return traceObj.points;
+        return traceObj.points.map(pt => ({ ppm: pt.ppm, value: pt.value / denom }));
+    }
+
+    const CA_STRIP_SPECS = [
+        { key: 'hnca', name: 'HNCA', shortTag: 'CA', color: '#2563eb' },
+        { key: 'hncoca', name: 'HN(CO)CA', shortTag: 'CO', color: '#ea580c' }
+    ];
+
+    const CO_STRIP_SPECS = [
+        { key: 'hncaco', name: 'HN(CA)CO', shortTag: 'CACO', color: '#7c3aed' },
+        { key: 'hnco', name: 'HNCO', shortTag: 'CO', color: '#059669' }
+    ];
+
+    function buildStripCurves(item, useSnr, specsArg) {
+        const curves = [];
+        const specs = specsArg || CA_STRIP_SPECS;
+
+        for (const sp of specs) {
+            const pack = item[sp.key];
+            if (!pack) continue;
+            if (pack.hsqcTrace) {
+                curves.push({
+                    label: `${sp.name} @ HSQC/GT`,
+                    color: sp.color,
+                    dashed: true,
+                    opacity: 0.72,
+                    strokeWidth: 1.3,
+                    noise: pack.hsqcTrace.noise || 1,
+                    points: getScaledTracePoints(pack.hsqcTrace, useSnr)
+                });
+            }
+            if (pack.peak3dTrace) {
+                curves.push({
+                    label: `${sp.name} @ Best 3D`,
+                    color: sp.color,
+                    dashed: false,
+                    opacity: 0.98,
+                    strokeWidth: 1.8,
+                    noise: pack.peak3dTrace.noise || 1,
+                    points: getScaledTracePoints(pack.peak3dTrace, useSnr)
+                });
+            }
+        }
+        return curves;
+    }
+
+    function computeAmplitudeDomainForCurves(curvesList, yDomain, useSnr) {
+        const yMin = Math.min(yDomain[0], yDomain[1]);
+        const yMax = Math.max(yDomain[0], yDomain[1]);
+        let xMin = 0;
+        let xMax = 0;
+        let hasFinite = false;
+        let maxRawNoise = 0;
+
+        for (const curves of curvesList) {
+            for (const c of curves) {
+                if (c.noise > maxRawNoise) maxRawNoise = c.noise;
+                const vis = c.points.filter(p => p.ppm >= yMin && p.ppm <= yMax);
+                const src = vis.length > 0 ? vis : c.points;
+                for (const pt of src) {
+                    if (Number.isFinite(pt.value)) {
+                        hasFinite = true;
+                        if (pt.value < xMin) xMin = pt.value;
+                        if (pt.value > xMax) xMax = pt.value;
+                    }
+                }
+            }
+        }
+
+        if (!hasFinite) return [-2, 12];
+        // Enforce a baseline floor (>= 10x noise) and mirror negative-dominant excursions onto the + side
+        // so the zero baseline line is never pushed to or past the right edge of the plot.
+        const minFloor = useSnr ? 10.0 : Math.max(10.0 * (maxRawNoise || 1e-6), 1e-6);
+        const posMax = Math.max(0, xMax);
+        const negMag = Math.max(0, -xMin);
+        const rightBound = Math.max(posMax, negMag > posMax ? negMag : 0, minFloor);
+        const leftBound = -Math.max(negMag, rightBound * 0.12);
+        const span = Math.max(rightBound - leftBound, minFloor);
+        return [leftBound - span * 0.06, rightBound + span * 0.10];
+    }
+
+    function renderAssignmentStripSvg(svgEl, item, yDomain, options) {
+        if (!svgEl || typeof global.d3 === 'undefined') return;
+        const d3 = global.d3;
+        const svg = d3.select(svgEl);
+        svg.selectAll('*').remove();
+
+        const rect = typeof svgEl.getBoundingClientRect === 'function' ? svgEl.getBoundingClientRect() : null;
+        const width = Math.max(116, Math.floor((rect && rect.width) || svgEl.clientWidth || 124));
+        const height = Math.max(240, Math.floor((rect && rect.height) || svgEl.clientHeight || 420));
+        svg.attr('viewBox', `0 0 ${width} ${height}`).attr('preserveAspectRatio', 'none');
+        const m = { left: 36, right: 12, top: 8, bottom: 22 };
+        const plotWidth = Math.max(10, width - m.left - m.right);
+        const plotHeight = Math.max(10, height - m.top - m.bottom);
+
+        const curves = options.curves || buildStripCurves(item, options.useSnr);
+        const yScale = d3.scaleLinear()
+            .domain(yDomain)
+            .range([m.top + plotHeight, m.top]);
+
+        const xDomain = options.sharedXDomain || computeAmplitudeDomainForCurves([curves], yDomain, options.useSnr);
+        const [xMin, xMax] = xDomain;
+
+        const xScale = d3.scaleLinear()
+            .domain([xMin, xMax])
+            .range([m.left, m.left + plotWidth]);
+
+        const formatAmpTick = v => {
+            if (Math.abs(v) < 1e-12) return '0';
+            if (Math.abs(v) >= 1e4 || Math.abs(v) < 0.01) return d3.format('.1e')(v);
+            return d3.format('.3~g')(v);
+        };
+
+        const line = d3.line()
+            .x(d => xScale(d.value))
+            .y(d => yScale(d.ppm))
+            .defined(d => Number.isFinite(d.ppm) && Number.isFinite(d.value));
+
+        const clipId = 'clip-' + svgEl.id;
+        svg.append('defs').append('clipPath')
+            .attr('id', clipId)
+            .append('rect')
+            .attr('x', m.left)
+            .attr('y', m.top)
+            .attr('width', plotWidth)
+            .attr('height', plotHeight);
+
+        svg.append('g')
+            .attr('transform', `translate(${m.left},0)`)
+            .style('font-size', '9px')
+            .call(d3.axisLeft(yScale).ticks(7));
+
+        svg.append('g')
+            .attr('transform', `translate(0,${m.top + plotHeight})`)
+            .style('font-size', '9px')
+            .call(d3.axisBottom(xScale).ticks(2).tickFormat(formatAmpTick));
+
+        const plotGroup = svg.append('g').attr('clip-path', `url(#${clipId})`);
+
+        if (xMin < 0 && xMax > 0) {
+            plotGroup.append('line')
+                .attr('x1', xScale(0))
+                .attr('x2', xScale(0))
+                .attr('y1', m.top)
+                .attr('y2', m.top + plotHeight)
+                .attr('stroke', '#94a3b8')
+                .attr('stroke-width', 1)
+                .attr('stroke-dasharray', '2,2');
+        }
+
+        if (options.showGtMarkers) {
+            const markers = [];
+            if (options.markerMode === 'co') {
+                if (Number.isFinite(item.gtCo)) markers.push({ ppm: item.gtCo, tag: 'CO', color: '#0f766e' });
+                if (Number.isFinite(item.gtCoPrev)) markers.push({ ppm: item.gtCoPrev, tag: 'CO-1', color: '#9333ea' });
+            } else {
+                if (Number.isFinite(item.gtCa)) markers.push({ ppm: item.gtCa, tag: 'CA', color: '#0f766e' });
+                if (Number.isFinite(item.gtCaPrev)) markers.push({ ppm: item.gtCaPrev, tag: 'CA-1', color: '#9333ea' });
+            }
+            for (const mk of markers) {
+                const yy = yScale(mk.ppm);
+                if (!Number.isFinite(yy) || yy < m.top || yy > m.top + plotHeight) continue;
+                plotGroup.append('line')
+                    .attr('x1', m.left)
+                    .attr('x2', m.left + plotWidth)
+                    .attr('y1', yy)
+                    .attr('y2', yy)
+                    .attr('stroke', mk.color)
+                    .attr('stroke-width', 1)
+                    .attr('stroke-dasharray', '3,3')
+                    .attr('stroke-opacity', 0.7);
+                plotGroup.append('text')
+                    .attr('x', m.left + plotWidth - 2)
+                    .attr('y', yy - 2)
+                    .attr('text-anchor', 'end')
+                    .attr('fill', mk.color)
+                    .style('font-size', '9px')
+                    .style('font-weight', 'bold')
+                    .style('pointer-events', 'none')
+                    .text(mk.tag);
+            }
+        }
+
+        for (const c of curves) {
+            const p = plotGroup.append('path')
+                .datum(c.points)
+                .attr('fill', 'none')
+                .attr('stroke', c.color)
+                .attr('stroke-width', c.strokeWidth)
+                .attr('stroke-opacity', c.opacity)
+                .attr('d', line);
+            if (c.dashed) {
+                p.attr('stroke-dasharray', '4,2');
+            }
+        }
+
+        const domainProp = options.domainProp || 'cDomain';
+        const onResetZoom = options.onResetZoom || reset_assignment_c_zoom;
+
+        const brush = d3.brushY()
+            .extent([[m.left, m.top], [m.left + plotWidth, m.top + plotHeight]])
+            .on('end', function (event) {
+                if (!event.selection) return;
+                const [py0, py1] = event.selection;
+                if (Math.abs(py1 - py0) < 3) return;
+                assignState.assignmentView[domainProp] = [yScale.invert(py0), yScale.invert(py1)];
+                render_assignment_cross_sections();
+            });
+
+        svg.append('g').attr('class', 'brush').call(brush);
+
+        svg.on('wheel', function (event) {
+            event.preventDefault();
+            const rect = svgEl.getBoundingClientRect();
+            const mouseY = Math.max(m.top, Math.min(m.top + plotHeight, event.clientY - rect.top));
+            const pivotPpm = yScale.invert(mouseY);
+            const span = yDomain[1] - yDomain[0];
+            const k = event.deltaY > 0 ? 1.15 : 0.85;
+            const newSpan = span * k;
+            const ratio = Math.abs(span) > 1e-12 ? (pivotPpm - yDomain[0]) / span : 0.5;
+            const newStart = pivotPpm - newSpan * ratio;
+            assignState.assignmentView[domainProp] = [newStart, newStart + newSpan];
+            render_assignment_cross_sections();
+        });
+
+        svg.on('dblclick', function () {
+            onResetZoom();
+        });
+    }
+
+    function updateWindowNavControls(cfg, windowStart, sliceEnd, total, maxStart) {
+        const infoEl = document.getElementById(cfg.infoId);
+        if (infoEl) {
+            infoEl.innerText = total > 0
+                ? `Residues ${windowStart + 1}–${sliceEnd} of ${total}`
+                : 'Residues 0–0 of 0';
+        }
+        const slider = document.getElementById(cfg.sliderId);
+        if (slider) {
+            slider.min = 0;
+            slider.max = maxStart;
+            slider.value = windowStart;
+            slider.disabled = maxStart <= 0;
+        }
+        for (const [suffix, cond] of [['prev_1', windowStart <= 0], ['prev_10', windowStart <= 0], ['next_1', windowStart >= maxStart], ['next_10', windowStart >= maxStart]]) {
+            const btn = document.getElementById(`btn_${cfg.navPrefix}_${suffix}`);
+            if (btn) btn.disabled = cond;
+        }
+    }
+
+    function renderStripListPanel(cfg) {
+        const av = assignState.assignmentView;
+        const cardEl = document.getElementById(cfg.cardId);
+        const container = document.getElementById(cfg.listId);
+        if (!container) return;
+
+        const hasPanelSpectra = cfg.specs.some(sp => assignState.datasets[sp.key] && assignState.datasets[sp.key].loaded);
+        if (cardEl) {
+            cardEl.style.display = (av.visible && hasPanelSpectra) ? 'block' : 'none';
+        }
+        if (!av.visible || !hasPanelSpectra) {
+            container.replaceChildren();
+            return;
+        }
+
+        const total = av.residues.length;
+        const windowSize = av.windowSize || 10;
+        const maxStart = Math.max(0, total - windowSize);
+        const sliceEnd = Math.min(total, av.windowStart + windowSize);
+        const visibleItems = av.residues.slice(av.windowStart, sliceEnd);
+
+        updateWindowNavControls(cfg, av.windowStart, sliceEnd, total, maxStart);
+
+        container.replaceChildren();
+        if (visibleItems.length === 0) return;
+
+        const yDomain = av[cfg.domainProp] || av[cfg.fullDomainProp] || cfg.defaultDomain;
+        const visibleCurves = visibleItems.map(item => buildStripCurves(item, cfg.useSnr, cfg.specs));
+        const sharedXDomain = cfg.sharedXScale ? computeAmplitudeDomainForCurves(visibleCurves, yDomain, cfg.useSnr) : null;
+
+        visibleItems.forEach((item, localIdx) => {
+            const card = document.createElement('div');
+            card.className = 'assign-strip-card';
+
+            const header = document.createElement('div');
+            header.className = 'assign-strip-header';
+            header.textContent = item.label;
+            header.title = `Click to pan 2D/3D views to 1H=${item.hsqcH.toFixed(3)}, 15N=${item.hsqcN.toFixed(2)}`;
+            header.onclick = () => {
+                if (assignState.plotHsqc) {
+                    assignState.plotHsqc.pan_to_center_ppm('x', item.hsqcH);
+                    assignState.plotHsqc.pan_to_center_ppm('y', item.hsqcN);
+                }
+                if (assignState.plot3d) {
+                    assignState.plot3d.pan_to_center_ppm('x', item.hsqcH);
+                    assignState.plot3d.pan_to_center_ppm('y', item.hsqcN);
+                }
+            };
+
+            const sub = document.createElement('div');
+            sub.className = 'assign-strip-sub';
+            const tags = [];
+            for (const sp of cfg.specs) {
+                const pack = item[sp.key];
+                if (pack && pack.peak3dTrace) tags.push(`${sp.shortTag}:3D`);
+                else if (pack) tags.push(`${sp.shortTag}:HQ`);
+            }
+            sub.textContent = `${item.hsqcH.toFixed(2)} / ${item.hsqcN.toFixed(1)} (${tags.join(', ') || 'none'})`;
+            sub.title = sub.textContent;
+
+            const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+            svg.id = `${cfg.svgPrefix}_${localIdx}`;
+            svg.style.cssText = 'width: 100%; flex: 1 1 auto; min-height: 0; display: block;';
+            svg.setAttribute('aria-label', `${cfg.markerMode.toUpperCase()} 13C trace for ${item.label}`);
+
+            card.append(header, sub, svg);
+            container.appendChild(card);
+
+            renderAssignmentStripSvg(svg, item, yDomain, {
+                useSnr: cfg.useSnr,
+                showGtMarkers: cfg.showGtMarkers,
+                markerMode: cfg.markerMode,
+                domainProp: cfg.domainProp,
+                onResetZoom: cfg.onResetZoom,
+                curves: visibleCurves[localIdx],
+                sharedXDomain
+            });
+        });
+    }
+
+    function render_assignment_cross_sections() {
+        const av = assignState.assignmentView;
+        const total = av.residues.length;
+        const windowSize = av.windowSize || 10;
+        const maxStart = Math.max(0, total - windowSize);
+        av.windowStart = Math.max(0, Math.min(av.windowStart, maxStart));
+
+        const useSnr = !!(document.getElementById('check_assignment_snr_norm') || { checked: true }).checked;
+        const sharedXScale = !!(document.getElementById('check_assignment_shared_xscale') || { checked: false }).checked;
+        const showCaMarkers = !!(document.getElementById('check_assignment_gt_markers') || { checked: true }).checked;
+        const showCoMarkers = !!(document.getElementById('check_assignment_co_gt_markers') || { checked: true }).checked;
+
+        renderStripListPanel({
+            cardId: 'assignment_cross_section_card',
+            listId: 'assignment_strip_list',
+            infoId: 'assignment_window_info',
+            sliderId: 'assignment_window_slider',
+            navPrefix: 'assign',
+            svgPrefix: 'assign_strip_svg',
+            specs: CA_STRIP_SPECS,
+            domainProp: 'cDomain',
+            fullDomainProp: 'cFullDomain',
+            defaultDomain: [75, 40],
+            markerMode: 'ca',
+            useSnr,
+            sharedXScale,
+            showGtMarkers: showCaMarkers,
+            onResetZoom: reset_assignment_c_zoom
+        });
+
+        renderStripListPanel({
+            cardId: 'assignment_co_cross_section_card',
+            listId: 'assignment_co_strip_list',
+            infoId: 'assignment_co_window_info',
+            sliderId: 'assignment_co_window_slider',
+            navPrefix: 'assign_co',
+            svgPrefix: 'assign_co_strip_svg',
+            specs: CO_STRIP_SPECS,
+            domainProp: 'coDomain',
+            fullDomainProp: 'coFullDomain',
+            defaultDomain: [185, 165],
+            markerMode: 'co',
+            useSnr,
+            sharedXScale,
+            showGtMarkers: showCoMarkers,
+            onResetZoom: reset_assignment_co_zoom
+        });
+    }
+
+    function show_assignment_cross_sections() {
+        const anyCStripLoaded = ['hnca', 'hncoca', 'hncaco', 'hnco'].some(k => assignState.datasets[k].loaded);
+        if (!anyCStripLoaded) {
+            alert('Please load 3D HNCA, HN(CO)CA, HN(CA)CO, and/or HNCO first.');
+            return;
+        }
+        const residues = buildAssignmentCrossSections();
+        if (residues.length === 0) {
+            alert('Please load a Ground Truth assignment file or deconvolve/load HSQC peaks first.');
+            return;
+        }
+
+        assignState.assignmentView.visible = true;
+        render_assignment_cross_sections();
+        const firstVisible = ['assignment_cross_section_card', 'assignment_co_cross_section_card']
+            .map(id => document.getElementById(id))
+            .find(el => el && el.style.display !== 'none');
+        if (firstVisible && typeof firstVisible.scrollIntoView === 'function') {
+            firstVisible.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        }
+        if (typeof global.requestAnimationFrame === 'function') {
+            global.requestAnimationFrame(() => {
+                if (assignState.assignmentView && assignState.assignmentView.visible) {
+                    render_assignment_cross_sections();
+                }
+            });
+        }
+        appendAssignLog(`[assign-1d] Pre-extracted 1D 13C traces for ${residues.length} residues (showing ${Math.min(10, residues.length)} per window).`);
+        setWasmMessage(`Prepared ${residues.length} 1D 13C assignment cross sections.`, 4000);
+    }
+
+    function slide_assignment_window(delta) {
+        const av = assignState.assignmentView;
+        if (!av.residues || av.residues.length === 0) return;
+        const maxStart = Math.max(0, av.residues.length - av.windowSize);
+        const next = Math.max(0, Math.min(maxStart, av.windowStart + (parseInt(delta, 10) || 0)));
+        if (next === av.windowStart) return;
+        av.windowStart = next;
+        render_assignment_cross_sections();
+    }
+
+    function jump_assignment_window(startIdx) {
+        const av = assignState.assignmentView;
+        if (!av.residues || av.residues.length === 0) return;
+        const maxStart = Math.max(0, av.residues.length - av.windowSize);
+        const next = Math.max(0, Math.min(maxStart, parseInt(startIdx, 10) || 0));
+        if (next === av.windowStart) return;
+        av.windowStart = next;
+        render_assignment_cross_sections();
+    }
+
+    function reset_assignment_c_zoom() {
+        const av = assignState.assignmentView;
+        if (!av.cFullDomain) return;
+        av.cDomain = av.cFullDomain.slice();
+        render_assignment_cross_sections();
+    }
+
+    function reset_assignment_co_zoom() {
+        const av = assignState.assignmentView;
+        if (!av.coFullDomain) return;
+        av.coDomain = av.coFullDomain.slice();
+        render_assignment_cross_sections();
+    }
+
+    function export_assignment_traces_json() {
+        const av = assignState.assignmentView;
+        if (!av.residues || av.residues.length === 0) {
+            alert('No pre-extracted assignment 1D traces available.');
+            return;
+        }
+        const payload = {
+            format: 'colmarvista-assignment-13c-traces',
+            version: 1,
+            cFullDomain: av.cFullDomain,
+            residueCount: av.residues.length,
+            residues: av.residues
+        };
+        const json = JSON.stringify(payload);
+        const blob = new Blob([json], { type: 'application/json;charset=utf-8' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = 'assignment_13c_traces.json';
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        URL.revokeObjectURL(url);
+        appendAssignLog(`[assign-1d] Saved ${av.residues.length} pre-extracted 13C traces to assignment_13c_traces.json`);
+    }
+
     function toggle_peak_window_visibility() {
         const el = document.getElementById('peak_area_assign');
         if (el) el.style.display = el.style.display === 'none' || !el.style.display ? 'block' : 'none';
@@ -2985,6 +3716,36 @@ var mathTool = new ldwmath();
 
         makeFloatingWindowDraggable('log_area_assign', 'log_area_assign_header');
         makeFloatingWindowDraggable('peak_area_assign', 'peak_area_assign_header');
+        const stripListEl = document.getElementById('assignment_strip_list');
+        const coStripListEl = document.getElementById('assignment_co_strip_list');
+        let syncingStripScroll = false;
+        const syncHorizontalScroll = (src, dst) => {
+            if (!src || !dst) return;
+            src.addEventListener('scroll', () => {
+                if (syncingStripScroll) return;
+                syncingStripScroll = true;
+                dst.scrollLeft = src.scrollLeft;
+                syncingStripScroll = false;
+            });
+        };
+        syncHorizontalScroll(stripListEl, coStripListEl);
+        syncHorizontalScroll(coStripListEl, stripListEl);
+
+        if (typeof global.ResizeObserver === 'function' && (stripListEl || coStripListEl)) {
+            let lastStripW = 0;
+            let stripRaf = 0;
+            const ro = new ResizeObserver(entries => {
+                if (!assignState.assignmentView || !assignState.assignmentView.visible) return;
+                const w = entries[0] ? Math.round(entries[0].contentRect.width) : 0;
+                if (w > 0 && Math.abs(w - lastStripW) > 2) {
+                    lastStripW = w;
+                    if (stripRaf) cancelAnimationFrame(stripRaf);
+                    stripRaf = requestAnimationFrame(() => render_assignment_cross_sections());
+                }
+            });
+            if (stripListEl) ro.observe(stripListEl);
+            if (coStripListEl) ro.observe(coStripListEl);
+        }
         refreshCalibrationSummaryTable();
         updateControlsAvailability();
     });
@@ -3011,6 +3772,16 @@ var mathTool = new ldwmath();
     global.loadGroundTruthFile = loadGroundTruthFile;
     global.toggle_ground_truth_labels = toggle_ground_truth_labels;
     global.redraw_ground_truth_labels = redraw_ground_truth_labels;
+    global.computeAmplitudeDomainForCurves = computeAmplitudeDomainForCurves;
+    global.buildStripCurves = buildStripCurves;
+    global.buildAssignmentCrossSections = buildAssignmentCrossSections;
+    global.show_assignment_cross_sections = show_assignment_cross_sections;
+    global.slide_assignment_window = slide_assignment_window;
+    global.jump_assignment_window = jump_assignment_window;
+    global.render_assignment_cross_sections = render_assignment_cross_sections;
+    global.reset_assignment_c_zoom = reset_assignment_c_zoom;
+    global.reset_assignment_co_zoom = reset_assignment_co_zoom;
+    global.export_assignment_traces_json = export_assignment_traces_json;
     global.update_peaks_table_assign = update_peaks_table_assign;
     global.download_active_peaks_list = download_active_peaks_list;
     global.save_slot_peaks = save_slot_peaks;

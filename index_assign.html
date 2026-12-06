@@ -153,6 +153,71 @@
         }
         .tab-3d-btn:disabled {
             opacity: 0.45;
+        }
+        .assign-strip-toolbar {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 10px;
+            align-items: center;
+            justify-content: space-between;
+            background: #f8fafc;
+            border: 1px solid #e2e8f0;
+            border-radius: 6px;
+            padding: 8px 12px;
+            margin-bottom: 10px;
+            font-size: 12px;
+        }
+        .assign-strip-nav {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            flex-wrap: wrap;
+        }
+        .assign-strip-list {
+            display: flex;
+            flex-wrap: nowrap;
+            gap: 8px;
+            overflow-x: auto;
+            padding-bottom: 6px;
+        }
+        .assign-strip-card {
+            flex: 1 0 122px;
+            min-width: 122px;
+            height: 480px;
+            border: 1px solid #cbd5e1;
+            border-radius: 6px;
+            background: #fafafa;
+            display: flex;
+            flex-direction: column;
+            box-sizing: border-box;
+            overflow: hidden;
+        }
+        .assign-strip-header {
+            background: #e2e8f0;
+            padding: 5px 6px;
+            font-size: 12px;
+            font-weight: bold;
+            color: #0f172a;
+            text-align: center;
+            cursor: pointer;
+            border-bottom: 1px solid #cbd5e1;
+            user-select: none;
+        }
+        .assign-strip-header:hover {
+            background: #dbeafe;
+            color: #1e40af;
+        }
+        .assign-strip-sub {
+            font-size: 10px;
+            color: #475569;
+            text-align: center;
+            padding: 2px 4px;
+            border-bottom: 1px solid #e2e8f0;
+            background: #f1f5f9;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
             cursor: not-allowed;
         }
         .plots-side-by-side {
@@ -413,14 +478,17 @@
                     <input type="number" id="input_max_delta_h" value="0.5" step="0.1" min="0.05" max="2.0" style="width: 60px; padding: 4px;">
                     <label for="input_max_delta_n" style="font-size: 13px; font-weight: bold;">Max Δ15N (ppm):</label>
                     <input type="number" id="input_max_delta_n" value="3.0" step="0.5" min="0.2" max="15.0" style="width: 60px; padding: 4px;">
+                    <label for="input_max_delta_c" style="font-size: 13px; font-weight: bold;">Max Δ13C (ppm):</label>
+                    <input type="number" id="input_max_delta_c" value="5.0" step="0.5" min="0.5" max="20.0" style="width: 60px; padding: 4px;">
                     <button type="button" class="btn-primary" id="btn_recalibrate_all" onclick="run_auto_calibration_all(true)" disabled>
-                        Re-run 1H/15N Calibration
+                        Re-run Calibration
                     </button>
                     <button type="button" class="btn-secondary" onclick="toggle_peak_window_visibility()">Show/Hide Peak List</button>
                     <button type="button" class="btn-secondary" onclick="toggle_log_window_visibility()">Show/Hide Log</button>
                     <input type="file" id="file_ground_truth" accept=".txt,.tsv,.csv" style="display: none;">
                     <button type="button" class="btn-secondary" id="btn_load_ground_truth" onclick="document.getElementById('file_ground_truth').click()">Load Ground Truth</button>
                     <span id="ground_truth_status" style="font-size: 12px; color: #475569; margin-left: 4px;"></span>
+                    <button type="button" class="btn-accent" id="btn_show_assignment" onclick="show_assignment_cross_sections()" disabled>Show Assignment</button>
                 </div>
 
                 <div style="overflow-x: auto;">
@@ -433,7 +501,8 @@
                                 <th>Matched HSQC Strips</th>
                                 <th>Applied Δ1H (ppm)</th>
                                 <th>Applied Δ15N (ppm)</th>
-                                <th>RMSD (1H / 15N)</th>
+                                <th>Applied Δ13C (ppm)</th>
+                                <th>RMSD (1H / 15N / 13C)</th>
                                 <th>Manual Shift / Reset</th>
                             </tr>
                         </thead>
@@ -546,6 +615,75 @@
                         </div>
                     </div>
                 </div>
+            </div>
+
+            <!-- Cross-Section View: 13C 1D Strips for HNCA & HN(CO)CA (10 continuous residues per window) -->
+            <div class="assign-card" id="assignment_cross_section_card" style="display: none;">
+                <h2>1D <sup>13</sup>C Assignment Cross Sections (HNCA &amp; HN(CO)CA)</h2>
+                <div class="assign-strip-toolbar" id="assignment_strip_controls">
+                    <div class="assign-strip-nav">
+                        <button type="button" class="btn-secondary" id="btn_assign_prev_10" onclick="slide_assignment_window(-10)" title="Previous 10 residues">&laquo; -10</button>
+                        <button type="button" class="btn-secondary" id="btn_assign_prev_1" onclick="slide_assignment_window(-1)" title="Slide back 1 residue">&#9664;</button>
+                        <span id="assignment_window_info" style="font-weight: bold; min-width: 145px; text-align: center;">Residues 0–0 of 0</span>
+                        <button type="button" class="btn-secondary" id="btn_assign_next_1" onclick="slide_assignment_window(1)" title="Slide forward 1 residue">&#9654;</button>
+                        <button type="button" class="btn-secondary" id="btn_assign_next_10" onclick="slide_assignment_window(10)" title="Next 10 residues">+10 &raquo;</button>
+                        <input type="range" id="assignment_window_slider" min="0" max="0" value="0" style="width: 140px; vertical-align: middle;" oninput="jump_assignment_window(this.value)">
+                    </div>
+                    <div style="display: inline-flex; align-items: center; gap: 12px; flex-wrap: wrap;">
+                        <span>
+                            <span style="color: #2563eb; font-weight: bold;">&#9644; HNCA</span>
+                            &nbsp;
+                            <span style="color: #ea580c; font-weight: bold;">&#9644; HN(CO)CA</span>
+                            <span style="color: #475569; margin-left: 6px;">(Solid: Best 3D peak, Dashed: HSQC/GT peak)</span>
+                        </span>
+                        <label style="cursor: pointer; font-weight: bold;">
+                            <input type="checkbox" id="check_assignment_snr_norm" checked onchange="render_assignment_cross_sections()">
+                            Normalize by noise (SNR)
+                        </label>
+                        <label style="cursor: pointer; font-weight: bold;" title="Use one common amplitude X-axis across all 10 visible strips">
+                            <input type="checkbox" id="check_assignment_shared_xscale" onchange="render_assignment_cross_sections()">
+                            Shared X Scale
+                        </label>
+                        <label style="cursor: pointer; font-weight: bold;">
+                            <input type="checkbox" id="check_assignment_gt_markers" checked onchange="render_assignment_cross_sections()">
+                            GT C&alpha; / C&alpha;(i-1)
+                        </label>
+                        <button type="button" class="btn-secondary" onclick="reset_assignment_c_zoom()">Reset <sup>13</sup>C Zoom</button>
+                        <button type="button" class="btn-secondary" onclick="show_assignment_cross_sections()">Refresh</button>
+                        <button type="button" class="btn-secondary" onclick="export_assignment_traces_json()">Save 1D Traces</button>
+                    </div>
+                </div>
+                <div class="assign-strip-list" id="assignment_strip_list"></div>
+            </div>
+
+            <!-- Cross-Section View: 13C (CO) 1D Strips for HN(CA)CO & HNCO (Synced 10-residue window) -->
+            <div class="assign-card" id="assignment_co_cross_section_card" style="display: none;">
+                <h2>1D <sup>13</sup>C (CO) Assignment Cross Sections (HN(CA)CO &amp; HNCO)</h2>
+                <div class="assign-strip-toolbar" id="assignment_co_strip_controls">
+                    <div class="assign-strip-nav">
+                        <button type="button" class="btn-secondary" id="btn_assign_co_prev_10" onclick="slide_assignment_window(-10)" title="Previous 10 residues">&laquo; -10</button>
+                        <button type="button" class="btn-secondary" id="btn_assign_co_prev_1" onclick="slide_assignment_window(-1)" title="Slide back 1 residue">&#9664;</button>
+                        <span id="assignment_co_window_info" style="font-weight: bold; min-width: 145px; text-align: center;">Residues 0–0 of 0</span>
+                        <button type="button" class="btn-secondary" id="btn_assign_co_next_1" onclick="slide_assignment_window(1)" title="Slide forward 1 residue">&#9654;</button>
+                        <button type="button" class="btn-secondary" id="btn_assign_co_next_10" onclick="slide_assignment_window(10)" title="Next 10 residues">+10 &raquo;</button>
+                        <input type="range" id="assignment_co_window_slider" min="0" max="0" value="0" style="width: 140px; vertical-align: middle;" oninput="jump_assignment_window(this.value)">
+                    </div>
+                    <div style="display: inline-flex; align-items: center; gap: 12px; flex-wrap: wrap;">
+                        <span>
+                            <span style="color: #7c3aed; font-weight: bold;">&#9644; HN(CA)CO</span>
+                            &nbsp;
+                            <span style="color: #059669; font-weight: bold;">&#9644; HNCO</span>
+                            <span style="color: #475569; margin-left: 6px;">(Solid: Best 3D peak, Dashed: HSQC/GT peak)</span>
+                        </span>
+                        <label style="cursor: pointer; font-weight: bold;">
+                            <input type="checkbox" id="check_assignment_co_gt_markers" checked onchange="render_assignment_cross_sections()">
+                            GT CO / CO(i-1)
+                        </label>
+                        <button type="button" class="btn-secondary" onclick="reset_assignment_co_zoom()">Reset CO Zoom</button>
+                        <button type="button" class="btn-secondary" onclick="show_assignment_cross_sections()">Refresh</button>
+                    </div>
+                </div>
+                <div class="assign-strip-list" id="assignment_co_strip_list"></div>
             </div>
         </div>
 

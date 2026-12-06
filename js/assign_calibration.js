@@ -486,6 +486,112 @@
     }
 
     /**
+     * Extract a 1D cross-section along the 3rd (13C) dimension at a given (1H, 15N) ppm coordinate.
+     *
+     * @param {Array<object>} planes3d
+     * @param {{ H: 'x'|'y'|'z', N: 'x'|'y'|'z', C: 'x'|'y'|'z' }} dimMap
+     * @param {number} hPpm
+     * @param {number} nPpm
+     * @returns {{ points: Array<{ ppm: number, value: number }>, cMin: number, cMax: number, iH: number, iN: number, actualH: number, actualN: number, noise: number }|null}
+     */
+    function extract1DTraceCAtHN(planes3d, dimMap, hPpm, nPpm) {
+        if (!planes3d || planes3d.length === 0 || !dimMap) return null;
+        if (!Number.isFinite(hPpm) || !Number.isFinite(nPpm)) return null;
+
+        const s0 = planes3d[0];
+        const nz = planes3d.length;
+        const nx = s0.n_direct;
+        const metaH = getAxisMeta(s0, dimMap.H, nz);
+        const metaN = getAxisMeta(s0, dimMap.N, nz);
+        const metaC = getAxisMeta(s0, dimMap.C, nz);
+        if (!metaH || !metaN || !metaC || metaH.n <= 0 || metaN.n <= 0 || metaC.n <= 0) return null;
+
+        const rawIH = Number.isFinite(metaH.ppm_step) && metaH.ppm_step !== 0
+            ? Math.round((hPpm - metaH.ppm_start) / metaH.ppm_step)
+            : 0;
+        const rawIN = Number.isFinite(metaN.ppm_step) && metaN.ppm_step !== 0
+            ? Math.round((nPpm - metaN.ppm_start) / metaN.ppm_step)
+            : 0;
+        const iH = Math.max(0, Math.min(metaH.n - 1, rawIH));
+        const iN = Math.max(0, Math.min(metaN.n - 1, rawIN));
+
+        const points = new Array(metaC.n);
+        let cMin = Infinity;
+        let cMax = -Infinity;
+
+        if (dimMap.H === 'x' && dimMap.N === 'y' && dimMap.C === 'z') {
+            const offset = iN * nx + iH;
+            for (let iC = 0; iC < metaC.n; iC++) {
+                const slice = planes3d[iC];
+                const val = (slice && slice.raw_data && slice.raw_data.length > offset)
+                    ? slice.raw_data[offset]
+                    : 0;
+                const ppm = metaC.ppm_start + iC * metaC.ppm_step;
+                if (ppm < cMin) cMin = ppm;
+                if (ppm > cMax) cMax = ppm;
+                points[iC] = { ppm, value: Number.isFinite(val) ? val : 0 };
+            }
+        } else {
+            const coord = { x: 0, y: 0, z: 0 };
+            coord[dimMap.H] = iH;
+            coord[dimMap.N] = iN;
+            for (let iC = 0; iC < metaC.n; iC++) {
+                coord[dimMap.C] = iC;
+                const slice = planes3d[coord.z];
+                const idx2d = coord.y * nx + coord.x;
+                const val = (slice && slice.raw_data && slice.raw_data.length > idx2d)
+                    ? slice.raw_data[idx2d]
+                    : 0;
+                const ppm = metaC.ppm_start + iC * metaC.ppm_step;
+                if (ppm < cMin) cMin = ppm;
+                if (ppm > cMax) cMax = ppm;
+                points[iC] = { ppm, value: Number.isFinite(val) ? val : 0 };
+            }
+        }
+
+        const actualH = metaH.ppm_start + iH * metaH.ppm_step;
+        const actualN = metaN.ppm_start + iN * metaN.ppm_step;
+        const noise = Math.max(s0.noise_level || 1e-6, 1e-12);
+        return { points, cMin, cMax, iH, iN, actualH, actualN, noise };
+    }
+
+    /**
+     * Find the nearest peak in a peak list (2D HSQC or 3D) to (hPpm, nPpm) within ellipse (tolH, tolN).
+     * When multiple peaks lie closely together, prefers smaller normalized distance (and larger |amp| on ties).
+     *
+     * @param {Array<{ h_ppm: number, n_ppm: number, amp?: number }>} peaks
+     * @param {number} hPpm
+     * @param {number} nPpm
+     * @param {number} [tolH=0.03]
+     * @param {number} [tolN=0.30]
+     * @returns {object|null}
+     */
+    function findNearestPeakHN(peaks, hPpm, nPpm, tolH = 0.03, tolN = 0.30) {
+        if (!Array.isArray(peaks) || peaks.length === 0) return null;
+        if (!Number.isFinite(hPpm) || !Number.isFinite(nPpm)) return null;
+
+        let best = null;
+        let bestDist = Infinity;
+        let bestAmp = -1;
+
+        for (const p of peaks) {
+            if (!p || !Number.isFinite(p.h_ppm) || !Number.isFinite(p.n_ppm)) continue;
+            const rh = (p.h_ppm - hPpm) / tolH;
+            const rn = (p.n_ppm - nPpm) / tolN;
+            const d = Math.hypot(rh, rn);
+            if (d <= 1.0) {
+                const amp = Math.abs(p.amp || 0);
+                if (d < bestDist - 1e-6 || (Math.abs(d - bestDist) <= 1e-6 && amp > bestAmp)) {
+                    best = p;
+                    bestDist = d;
+                    bestAmp = amp;
+                }
+            }
+        }
+        return best;
+    }
+
+    /**
      * Compute median of a non-empty numeric array.
      * @param {Array<number>} arr
      * @returns {number}
@@ -892,22 +998,220 @@
     }
 
     /**
-     * Idempotently apply total (targetDeltaH, targetDeltaN) calibration to ground truth entries.
-     * Preserves raw_h_ppm / raw_n_ppm on each entry to prevent floating-point drift across updates.
+     * Compute optimal global 13C shift (deltaC) for Ground Truth shifts relative to 3D spectra.
+     * Shift convention: calibrated_gt_13C = current_gt_13C + deltaC.
+     * Uses deconvolved 3D peak lists first (HNCA, HN(CO)CA, HNCO, HN(CA)CO) and falls back
+     * to 1D trace correlation against loaded HNCA / HN(CO)CA 3D volumes when peaks are absent.
+     *
+     * @param {Array<object>} gtEntries
+     * @param {object} datasets
+     * @param {object} [options]
+     * @returns {object}
+     */
+    function computeGroundTruthCCalibration(gtEntries, datasets, options = {}) {
+        const maxDeltaC = Number.isFinite(options.maxDeltaC) && options.maxDeltaC > 0 ? options.maxDeltaC : 5.0;
+        const tolH = Number.isFinite(options.tolH) && options.tolH > 0 ? options.tolH : 0.04;
+        const tolN = Number.isFinite(options.tolN) && options.tolN > 0 ? options.tolN : 0.40;
+        const binC = Number.isFinite(options.binC) && options.binC > 0 ? options.binC : 0.1;
+
+        const validGt = (gtEntries || []).filter(e => Number.isFinite(e.h_ppm) && Number.isFinite(e.n_ppm));
+        if (validGt.length === 0 || !datasets) {
+            return { success: false, reason: 'No Ground Truth residues with (H, N) available.', deltaC: 0, matchedCount: 0, totalPairs: 0 };
+        }
+
+        const slotSpecs = [
+            { key: 'hnca', fields: [{ prop: 'ca', weight: 1.0 }, { prop: 'ca_prev', weight: 0.45 }] },
+            { key: 'hncoca', fields: [{ prop: 'ca_prev', weight: 1.0 }] },
+            { key: 'hnco', fields: [{ prop: 'co_prev', weight: 1.0 }] },
+            { key: 'hncaco', fields: [{ prop: 'co', weight: 1.0 }, { prop: 'co_prev', weight: 0.45 }] }
+        ];
+
+        const pairs = [];
+        for (const sp of slotSpecs) {
+            const ds = datasets[sp.key];
+            if (!ds || !Array.isArray(ds.peaks) || ds.peaks.length === 0) continue;
+
+            for (let gi = 0; gi < validGt.length; gi++) {
+                const gt = validGt[gi];
+                for (const pk of ds.peaks) {
+                    if (!Number.isFinite(pk.h_ppm) || !Number.isFinite(pk.n_ppm) || !Number.isFinite(pk.c_ppm)) continue;
+                    const distHN = Math.hypot((pk.h_ppm - gt.h_ppm) / tolH, (pk.n_ppm - gt.n_ppm) / tolN);
+                    if (distHN > 1.0) continue;
+                    for (const f of sp.fields) {
+                        const gtC = gt[f.prop];
+                        if (!Number.isFinite(gtC)) continue;
+                        const dc = pk.c_ppm - gtC;
+                        if (Math.abs(dc) <= maxDeltaC) {
+                            pairs.push({
+                                key: `${sp.key}:${gi}:${f.prop}`,
+                                dc,
+                                weight: f.weight * (1.0 - 0.3 * distHN)
+                            });
+                        }
+                    }
+                }
+            }
+        }
+
+        if (pairs.length >= 2) {
+            const nBins = Math.max(5, Math.floor((2 * maxDeltaC) / binC) + 1);
+            const hist = new Float64Array(nBins);
+            for (const p of pairs) {
+                const fi = (p.dc + maxDeltaC) / binC;
+                const ci = Math.round(fi);
+                for (let o = -3; o <= 3; o++) {
+                    const idx = ci + o;
+                    if (idx < 0 || idx >= nBins) continue;
+                    const d = idx - fi;
+                    hist[idx] += p.weight * Math.exp(-0.5 * (d * d) / 1.5);
+                }
+            }
+
+            let bestIdx = 0;
+            let bestVal = -1;
+            for (let i = 0; i < nBins; i++) {
+                if (hist[i] > bestVal) {
+                    bestVal = hist[i];
+                    bestIdx = i;
+                }
+            }
+
+            let curDC = -maxDeltaC + bestIdx * binC;
+            const stages = [
+                Math.min(1.5, maxDeltaC),
+                Math.min(0.8, maxDeltaC),
+                Math.min(0.4, maxDeltaC)
+            ];
+            let bestMatches = [];
+            for (const tolC of stages) {
+                const byKey = new Map();
+                for (const p of pairs) {
+                    const err = Math.abs(p.dc - curDC);
+                    if (err > tolC) continue;
+                    const prev = byKey.get(p.key);
+                    if (!prev || err < prev.err) {
+                        byKey.set(p.key, { dc: p.dc, err });
+                    }
+                }
+                const inliers = Array.from(byKey.values());
+                if (inliers.length >= 2) {
+                    curDC = median(inliers.map(x => x.dc));
+                    bestMatches = inliers;
+                } else if (bestMatches.length === 0) {
+                    bestMatches = inliers;
+                }
+            }
+
+            if (bestMatches.length >= 2) {
+                let sq = 0;
+                for (const m of bestMatches) {
+                    const e = m.dc - curDC;
+                    sq += e * e;
+                }
+                return {
+                    success: true,
+                    deltaC: curDC,
+                    matchedCount: bestMatches.length,
+                    totalPairs: validGt.length,
+                    rmsdC: Math.sqrt(sq / bestMatches.length),
+                    method: 'peaks'
+                };
+            }
+        }
+
+        // Fallback: 1D trace correlation against loaded HNCA / HN(CO)CA volumes
+        const traceEntries = [];
+        for (const key of ['hnca', 'hncoca']) {
+            const ds = datasets[key];
+            if (!ds || !ds.loaded || !ds.planes || ds.planes.length === 0) continue;
+            const noise = Math.max(ds.planes[0].noise_level || 1e-6, 1e-12);
+            for (const gt of validGt) {
+                const targetShifts = key === 'hnca'
+                    ? [gt.ca, gt.ca_prev].filter(Number.isFinite)
+                    : [gt.ca_prev].filter(Number.isFinite);
+                if (targetShifts.length === 0) continue;
+                const tr = extract1DTraceCAtHN(ds.planes, ds.dimMap, gt.h_ppm, gt.n_ppm);
+                if (!tr || !tr.points || tr.points.length < 2) continue;
+                traceEntries.push({ points: tr.points, noise, targetShifts });
+            }
+        }
+
+        if (traceEntries.length === 0) {
+            return { success: false, reason: 'No 3D peaks or HNCA/HN(CO)CA traces available for 13C calibration.', deltaC: 0, matchedCount: 0, totalPairs: 0 };
+        }
+
+        const evalLinear = (pts, ppmTarget) => {
+            const p0 = pts[0].ppm;
+            const step = pts[1].ppm - p0;
+            if (!Number.isFinite(step) || step === 0) return 0;
+            const f = (ppmTarget - p0) / step;
+            if (f < 0 || f > pts.length - 1) return 0;
+            const i0 = Math.floor(f);
+            const i1 = Math.min(pts.length - 1, i0 + 1);
+            const t = f - i0;
+            return pts[i0].value * (1 - t) + pts[i1].value * t;
+        };
+
+        let bestDC = 0;
+        let bestScore = -1;
+        const stepScan = 0.05;
+        for (let dC = -maxDeltaC; dC <= maxDeltaC + 1e-9; dC += stepScan) {
+            let score = 0;
+            for (const te of traceEntries) {
+                for (const sC of te.targetShifts) {
+                    score += Math.abs(evalLinear(te.points, sC + dC)) / te.noise;
+                }
+            }
+            if (score > bestScore) {
+                bestScore = score;
+                bestDC = dC;
+            }
+        }
+
+        if (!(bestScore > 0)) {
+            return { success: false, reason: 'Trace correlation found no aligned 13C signal.', deltaC: 0, matchedCount: 0, totalPairs: traceEntries.length };
+        }
+
+        return {
+            success: true,
+            deltaC: bestDC,
+            matchedCount: traceEntries.length,
+            totalPairs: traceEntries.length,
+            rmsdC: null,
+            method: 'traces'
+        };
+    }
+
+    /**
+     * Idempotently apply total (targetDeltaH, targetDeltaN, targetDeltaC) calibration to ground truth entries.
+     * Preserves raw_* chemical shifts on each entry to prevent floating-point drift across updates.
      *
      * @param {Array<object>} entries
-     * @param {{ H: number, N: number }} appliedShift
+     * @param {{ H: number, N: number, C?: number }} appliedShift
      * @param {number} targetDeltaH
      * @param {number} targetDeltaN
-     * @returns {{ incH: number, incN: number, appliedShift: { H: number, N: number } }}
+     * @param {number} [targetDeltaC]
+     * @returns {{ incH: number, incN: number, incC: number, appliedShift: { H: number, N: number, C: number } }}
      */
-    function applyCalibrationShiftToGroundTruth(entries, appliedShift, targetDeltaH, targetDeltaN) {
+    function applyCalibrationShiftToGroundTruth(entries, appliedShift, targetDeltaH, targetDeltaN, targetDeltaC) {
         const prevH = (appliedShift && Number.isFinite(appliedShift.H)) ? appliedShift.H : 0;
         const prevN = (appliedShift && Number.isFinite(appliedShift.N)) ? appliedShift.N : 0;
+        const prevC = (appliedShift && Number.isFinite(appliedShift.C)) ? appliedShift.C : 0;
         const nextH = Number.isFinite(targetDeltaH) ? targetDeltaH : 0;
         const nextN = Number.isFinite(targetDeltaN) ? targetDeltaN : 0;
+        const nextC = (targetDeltaC !== undefined && targetDeltaC !== null && Number.isFinite(targetDeltaC)) ? targetDeltaC : prevC;
         const incH = nextH - prevH;
         const incN = nextN - prevN;
+        const incC = nextC - prevC;
+
+        const cFields = [
+            ['ca', 'raw_ca'],
+            ['ca_prev', 'raw_ca_prev'],
+            ['cb', 'raw_cb'],
+            ['cb_prev', 'raw_cb_prev'],
+            ['co', 'raw_co'],
+            ['co_prev', 'raw_co_prev']
+        ];
 
         if (Array.isArray(entries)) {
             for (const e of entries) {
@@ -920,17 +1224,25 @@
                     if (!Number.isFinite(e.raw_n_ppm)) e.raw_n_ppm = e.n_ppm - prevN;
                     e.n_ppm = e.raw_n_ppm + nextN;
                 }
+                for (const [prop, rawProp] of cFields) {
+                    if (Number.isFinite(e[prop])) {
+                        if (!Number.isFinite(e[rawProp])) e[rawProp] = e[prop] - prevC;
+                        e[prop] = e[rawProp] + nextC;
+                    }
+                }
             }
         }
 
         if (appliedShift && typeof appliedShift === 'object') {
             appliedShift.H = nextH;
             appliedShift.N = nextN;
+            appliedShift.C = nextC;
         }
         return {
             incH,
             incN,
-            appliedShift: { H: nextH, N: nextN }
+            incC,
+            appliedShift: { H: nextH, N: nextN, C: nextC }
         };
     }
 
@@ -946,7 +1258,10 @@
         extract3DMaxProjectionHN,
         cluster3DPeaksToStrips,
         computeHNCalibration,
+        computeGroundTruthCCalibration,
         applyCalibrationShiftTo3D,
-        applyCalibrationShiftToGroundTruth
+        applyCalibrationShiftToGroundTruth,
+        extract1DTraceCAtHN,
+        findNearestPeakHN
     });
 })(window);
