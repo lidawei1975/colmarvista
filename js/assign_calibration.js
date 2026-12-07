@@ -1063,21 +1063,24 @@
             }
         }
 
-        if (Array.isArray(dataset3d.peaks)) {
+        const peakLists = [dataset3d.peaks, dataset3d.weakPeaks].filter(Array.isArray);
+        if (peakLists.length > 0 && (incH !== 0 || incN !== 0)) {
             const hAxis = dataset3d.dimMap ? dataset3d.dimMap.H : 'x';
             const nAxis = dataset3d.dimMap ? dataset3d.dimMap.N : 'y';
-            for (const p of dataset3d.peaks) {
-                if (incH !== 0) {
-                    p.h_ppm += incH;
-                    if (hAxis === 'x' && Number.isFinite(p.x_ppm)) p.x_ppm += incH;
-                    else if (hAxis === 'y' && Number.isFinite(p.y_ppm)) p.y_ppm += incH;
-                    else if (hAxis === 'z' && Number.isFinite(p.z_ppm)) p.z_ppm += incH;
-                }
-                if (incN !== 0) {
-                    p.n_ppm += incN;
-                    if (nAxis === 'x' && Number.isFinite(p.x_ppm)) p.x_ppm += incN;
-                    else if (nAxis === 'y' && Number.isFinite(p.y_ppm)) p.y_ppm += incN;
-                    else if (nAxis === 'z' && Number.isFinite(p.z_ppm)) p.z_ppm += incN;
+            for (const list of peakLists) {
+                for (const p of list) {
+                    if (incH !== 0) {
+                        p.h_ppm += incH;
+                        if (hAxis === 'x' && Number.isFinite(p.x_ppm)) p.x_ppm += incH;
+                        else if (hAxis === 'y' && Number.isFinite(p.y_ppm)) p.y_ppm += incH;
+                        else if (hAxis === 'z' && Number.isFinite(p.z_ppm)) p.z_ppm += incH;
+                    }
+                    if (incN !== 0) {
+                        p.n_ppm += incN;
+                        if (nAxis === 'x' && Number.isFinite(p.x_ppm)) p.x_ppm += incN;
+                        else if (nAxis === 'y' && Number.isFinite(p.y_ppm)) p.y_ppm += incN;
+                        else if (nAxis === 'z' && Number.isFinite(p.z_ppm)) p.z_ppm += incN;
+                    }
                 }
             }
         }

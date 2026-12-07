@@ -92,6 +92,7 @@ var mathTool = new ldwmath();
             cPpm: 0,
             fittedPeaksTab: '',
             peaks: [],
+            weakPeaks: [],
             appliedShift: { H: 0, N: 0 },
             calibrationResult: null,
             status: 'Empty'
@@ -196,6 +197,10 @@ var mathTool = new ldwmath();
             if (savePeaksBtn) savePeaksBtn.disabled = !(ds.peaks && ds.peaks.length > 0) || assignState.isDeconvolving;
             const loadPeaksBtn = document.getElementById('btn_load_peaks_' + def.key);
             if (loadPeaksBtn) loadPeaksBtn.disabled = assignState.isDeconvolving;
+            if (def.key === 'hnca') {
+                const loadWeakBtn = document.getElementById('btn_load_weak_peaks_hnca');
+                if (loadWeakBtn) loadWeakBtn.disabled = assignState.isDeconvolving;
+            }
 
             if (def.kind === '3d') {
                 if (ds.loaded) any3dLoaded = true;
@@ -462,6 +467,7 @@ var mathTool = new ldwmath();
             const initialSlice = Math.floor(thirdDimCount / 2);
 
             const hadPreloadedPeaks = !ds.loaded && ds.peaks && ds.peaks.length > 0;
+            const hadPreloadedWeak = !ds.loaded && ds.weakPeaks && ds.weakPeaks.length > 0;
             ds.loaded = true;
             ds.fileName = fileName;
             ds.planes = planes;
@@ -473,11 +479,15 @@ var mathTool = new ldwmath();
             if (!hadPreloadedPeaks) {
                 ds.fittedPeaksTab = '';
                 ds.peaks = [];
-                ds.status = 'Loaded';
             } else {
-                resolveLoaded3DPeaksWithSpectrum(ds);
-                ds.status = 'Loaded + Peaks';
+                resolveLoaded3DPeaksWithSpectrum(ds, ds.peaks);
             }
+            if (!hadPreloadedWeak) {
+                ds.weakPeaks = [];
+            } else {
+                resolveLoaded3DPeaksWithSpectrum(ds, ds.weakPeaks);
+            }
+            ds.status = (hadPreloadedPeaks || hadPreloadedWeak) ? 'Loaded + Peaks' : 'Loaded';
 
             const extracted = global.AssignCalibration.extract3DPlaneHN(planes, dimMap, initialSlice);
             ds.currentPlane2D = extracted.planeSpec;
@@ -1093,28 +1103,22 @@ var mathTool = new ldwmath();
         })));
     }
 
-    function draw3dPeakSymbols() {
-        if (!assignState.plot3d) return;
-        const ds = assignState.active3dKey ? assignState.datasets[assignState.active3dKey] : null;
-        if (!assignState.showPeakSymbols3D || !ds || !ds.peaks || ds.peaks.length === 0) {
-            assignState.plot3d.add_extra_peaks([]);
+    function append3dPeakMarkers(markers, peakList, color, isMaxProj, curIdx) {
+        if (!Array.isArray(peakList) || peakList.length === 0) return;
+        if (isMaxProj) {
+            for (const p of peakList) {
+                markers.push({
+                    x: p.h_ppm,
+                    y: p.n_ppm,
+                    symbol: 'square',
+                    color,
+                    size: 5,
+                    fill: false
+                });
+            }
             return;
         }
-        const color = (document.getElementById('color_peak_symbol') || {}).value || '#00b4d8';
-        if (assignState.use3dMaxProjection) {
-            assignState.plot3d.add_extra_peaks(ds.peaks.map(p => ({
-                x: p.h_ppm,
-                y: p.n_ppm,
-                symbol: 'square',
-                color,
-                size: 5,
-                fill: false
-            })));
-            return;
-        }
-        const curIdx = ds.currentSliceIndex;
-        const markers = [];
-        for (const p of ds.peaks) {
+        for (const p of peakList) {
             const diff = p.c_idx - curIdx;
             const absDiff = Math.abs(diff);
             const width = Math.max(1.0, p.fwhh_c || 2.0);
@@ -1131,6 +1135,22 @@ var mathTool = new ldwmath();
                 });
             }
         }
+    }
+
+    function draw3dPeakSymbols() {
+        if (!assignState.plot3d) return;
+        const ds = assignState.active3dKey ? assignState.datasets[assignState.active3dKey] : null;
+        const hasMain = !!(ds && ds.peaks && ds.peaks.length > 0);
+        const hasWeak = !!(ds && ds.weakPeaks && ds.weakPeaks.length > 0);
+        if (!assignState.showPeakSymbols3D || (!hasMain && !hasWeak)) {
+            assignState.plot3d.add_extra_peaks([]);
+            return;
+        }
+        const color = (document.getElementById('color_peak_symbol') || {}).value || '#00b4d8';
+        const weakColor = (document.getElementById('color_weak_peak') || {}).value || '#c026d3';
+        const markers = [];
+        if (hasMain) append3dPeakMarkers(markers, ds.peaks, color, assignState.use3dMaxProjection, ds.currentSliceIndex);
+        if (hasWeak) append3dPeakMarkers(markers, ds.weakPeaks, weakColor, assignState.use3dMaxProjection, ds.currentSliceIndex);
         assignState.plot3d.add_extra_peaks(markers);
     }
 
@@ -1876,15 +1896,16 @@ var mathTool = new ldwmath();
         return { h, n, c };
     }
 
-    function resolveLoaded3DPeaksWithSpectrum(ds) {
-        if (!ds || !ds.loaded || !ds.planes || ds.planes.length === 0 || !ds.peaks) return;
+    function resolveLoaded3DPeaksWithSpectrum(ds, peakListOverride) {
+        const list = peakListOverride || (ds ? ds.peaks : null);
+        if (!ds || !ds.loaded || !ds.planes || ds.planes.length === 0 || !list) return;
         const s0 = ds.planes[0];
         const dimMap = ds.dimMap;
         const metaH = global.AssignCalibration.getAxisMeta(s0, dimMap.H, ds.planes.length);
         const metaN = global.AssignCalibration.getAxisMeta(s0, dimMap.N, ds.planes.length);
         const metaC = global.AssignCalibration.getAxisMeta(s0, dimMap.C, ds.planes.length);
 
-        for (const p of ds.peaks) {
+        for (const p of list) {
             if (!Number.isFinite(p.x_ppm) || !Number.isFinite(p.y_ppm) || !Number.isFinite(p.z_ppm)) {
                 const byAxis = {};
                 byAxis[dimMap.H] = p.h_ppm;
@@ -2495,6 +2516,22 @@ var mathTool = new ldwmath();
                 appendAssignLog(`[peaks] Loaded ${peaks.length} peaks into ${ds.label} from ${file.name}`);
                 drawHsqcPeakSymbols();
             } else {
+                const prevShiftH = (ds.appliedShift && Number.isFinite(ds.appliedShift.H)) ? ds.appliedShift.H : 0;
+                const prevShiftN = (ds.appliedShift && Number.isFinite(ds.appliedShift.N)) ? ds.appliedShift.N : 0;
+                if (Array.isArray(ds.weakPeaks) && ds.weakPeaks.length > 0 && (prevShiftH !== 0 || prevShiftN !== 0)) {
+                    const hAxis = ds.dimMap ? ds.dimMap.H : 'x';
+                    const nAxis = ds.dimMap ? ds.dimMap.N : 'y';
+                    for (const wp of ds.weakPeaks) {
+                        wp.h_ppm -= prevShiftH;
+                        wp.n_ppm -= prevShiftN;
+                        if (hAxis === 'x' && Number.isFinite(wp.x_ppm)) wp.x_ppm -= prevShiftH;
+                        else if (hAxis === 'y' && Number.isFinite(wp.y_ppm)) wp.y_ppm -= prevShiftH;
+                        else if (hAxis === 'z' && Number.isFinite(wp.z_ppm)) wp.z_ppm -= prevShiftH;
+                        if (nAxis === 'x' && Number.isFinite(wp.x_ppm)) wp.x_ppm -= prevShiftN;
+                        else if (nAxis === 'y' && Number.isFinite(wp.y_ppm)) wp.y_ppm -= prevShiftN;
+                        else if (nAxis === 'z' && Number.isFinite(wp.z_ppm)) wp.z_ppm -= prevShiftN;
+                    }
+                }
                 const s0 = (ds.loaded && ds.planes.length > 0) ? ds.planes[0] : null;
                 const peaks = parse3DPeaksText(text, s0, ds.dimMap);
                 if (peaks.length === 0) throw new Error('No valid 3D peaks found in file.');
@@ -2504,7 +2541,10 @@ var mathTool = new ldwmath();
                 ds.appliedShift = { H: 0, N: 0 };
                 ds.calibrationResult = null;
                 ds.status = ds.loaded ? 'Deconvolved' : 'Peaks Loaded';
-                setSlotBadge(slotKey, `${peaks.length} peaks`, 'deconvolved');
+                const badgeStr = (ds.weakPeaks && ds.weakPeaks.length > 0)
+                    ? `${peaks.length} + ${ds.weakPeaks.length} weak`
+                    : `${peaks.length} peaks`;
+                setSlotBadge(slotKey, badgeStr, 'deconvolved');
                 appendAssignLog(`[peaks] Loaded ${peaks.length} peaks into ${ds.label} from ${file.name}`);
                 if (assignState.active3dKey === slotKey) draw3dPeakSymbols();
             }
@@ -2518,6 +2558,7 @@ var mathTool = new ldwmath();
             refreshCalibrationSummaryTable();
             update_peaks_table_assign();
             updateControlsAvailability();
+            refreshOpenAssignmentCrossSections();
             setWasmMessage(`Loaded ${ds.peaks.length} peaks for ${ds.label}.`, 3500);
         } catch (err) {
             console.error(err);
@@ -2525,6 +2566,65 @@ var mathTool = new ldwmath();
             if (!options.suppressAlerts) {
                 alert(`Failed to load peaks for ${ds.label}: ${err.message}`);
             }
+        }
+    }
+
+    async function load_hnca_weak_peaks(file, options = {}) {
+        const ds = assignState.datasets.hnca;
+        if (!ds || !file) return;
+        try {
+            const text = await file.text();
+            const s0 = (ds.loaded && ds.planes.length > 0) ? ds.planes[0] : null;
+            const weakPeaks = parse3DPeaksText(text, s0, ds.dimMap);
+            if (weakPeaks.length === 0) throw new Error('No valid 3D peaks found in weak peak file.');
+
+            if (ds.loaded) {
+                resolveLoaded3DPeaksWithSpectrum(ds, weakPeaks);
+                const sh = ds.appliedShift || { H: 0, N: 0 };
+                if (sh.H !== 0 || sh.N !== 0) {
+                    const hAxis = ds.dimMap ? ds.dimMap.H : 'x';
+                    const nAxis = ds.dimMap ? ds.dimMap.N : 'y';
+                    for (const p of weakPeaks) {
+                        p.h_ppm += sh.H;
+                        p.n_ppm += sh.N;
+                        if (hAxis === 'x' && Number.isFinite(p.x_ppm)) p.x_ppm += sh.H;
+                        else if (hAxis === 'y' && Number.isFinite(p.y_ppm)) p.y_ppm += sh.H;
+                        else if (hAxis === 'z' && Number.isFinite(p.z_ppm)) p.z_ppm += sh.H;
+                        if (nAxis === 'x' && Number.isFinite(p.x_ppm)) p.x_ppm += sh.N;
+                        else if (nAxis === 'y' && Number.isFinite(p.y_ppm)) p.y_ppm += sh.N;
+                        else if (nAxis === 'z' && Number.isFinite(p.z_ppm)) p.z_ppm += sh.N;
+                    }
+                }
+            }
+
+            ds.weakPeaks = weakPeaks;
+            const badgeStr = ds.peaks.length > 0
+                ? `${ds.peaks.length} + ${weakPeaks.length} weak`
+                : `${weakPeaks.length} weak peaks`;
+            setSlotBadge('hnca', badgeStr, ds.peaks.length > 0 ? 'deconvolved' : 'loaded');
+            appendAssignLog(`[weak-peaks] Loaded ${weakPeaks.length} weak peaks into 3D HNCA from ${file.name}`);
+
+            if (assignState.active3dKey === 'hnca') {
+                draw3dPeakSymbols();
+            }
+            updateControlsAvailability();
+            refreshOpenAssignmentCrossSections();
+            if (!options.suppressToast) {
+                setWasmMessage(`Loaded ${weakPeaks.length} HNCA weak peaks from ${file.name}.`, 3500);
+            }
+        } catch (err) {
+            console.error(err);
+            appendAssignLog(`[error] Failed to load HNCA weak peaks: ${err.message}`);
+            if (!options.suppressAlerts) {
+                alert(`Failed to load HNCA weak peaks: ${err.message}`);
+            }
+        }
+    }
+
+    function redraw_weak_peaks_assign() {
+        draw3dPeakSymbols();
+        if (assignState.assignmentView && assignState.assignmentView.visible) {
+            render_assignment_cross_sections();
         }
     }
 
@@ -2575,6 +2675,14 @@ var mathTool = new ldwmath();
         if (!slotKey) return null;
 
         const isPeakExt = (ext === 'tab' || ext === 'list');
+        if (slotKey === 'hnca' && (isPeakExt || ext === 'txt') && /_weak[-_]?peaks?$/.test(normStem)) {
+            return {
+                slotKey,
+                role: 'weak_peaks',
+                priority: normStem === 'hnca_weak_peaks' ? 0 : 1,
+                file
+            };
+        }
         const isPeakName = /_peaks?$|_fitted_peaks?$/.test(normStem);
         if (isPeakExt || (ext === 'txt' && isPeakName)) {
             return {
@@ -2622,7 +2730,7 @@ var mathTool = new ldwmath();
 
         const plan = {};
         for (const def of SLOT_DEFS) {
-            plan[def.key] = { spectrum: null, planes: [], peaks: null };
+            plan[def.key] = { spectrum: null, planes: [], peaks: null, weakPeaks: null };
         }
         let groundTruthMatch = null;
 
@@ -2636,7 +2744,11 @@ var mathTool = new ldwmath();
                 continue;
             }
             const slotPlan = plan[m.slotKey];
-            if (m.role === 'peaks') {
+            if (m.role === 'weak_peaks') {
+                if (!slotPlan.weakPeaks || m.priority < slotPlan.weakPeaks.priority) {
+                    slotPlan.weakPeaks = m;
+                }
+            } else if (m.role === 'peaks') {
                 if (!slotPlan.peaks || m.priority < slotPlan.peaks.priority) {
                     slotPlan.peaks = m;
                 }
@@ -2681,6 +2793,10 @@ var mathTool = new ldwmath();
             if (p.peaks) {
                 await load_slot_peaks(def.key, p.peaks.file, { skipAutoCalibrate: true, suppressAlerts: true });
                 loadedPeaksLabels.push(`${def.label} (${p.peaks.file.name})`);
+            }
+            if (def.key === 'hnca' && p.weakPeaks) {
+                await load_hnca_weak_peaks(p.weakPeaks.file, { suppressAlerts: true, suppressToast: true });
+                loadedPeaksLabels.push(`${def.label} Weak (${p.weakPeaks.file.name})`);
             }
         }
 
@@ -2951,8 +3067,17 @@ var mathTool = new ldwmath();
                 reconPeak3dTrace = cal.extractReconstructed1DTraceCAtHN(ds.planes, ds.dimMap, ds.peaks, best3dPeak.h_ppm, best3dPeak.n_ppm);
             }
         }
-        if (!hsqcTrace && !peak3dTrace && !reconHsqcTrace && !reconPeak3dTrace) return null;
-        return { hsqcTrace, peak3dTrace, reconHsqcTrace, reconPeak3dTrace };
+        let reconWeakHsqcTrace = null;
+        let reconWeakPeak3dTrace = null;
+        if (ds.key === 'hnca' && Array.isArray(ds.weakPeaks) && ds.weakPeaks.length > 0 && typeof cal.extractReconstructed1DTraceCAtHN === 'function') {
+            reconWeakHsqcTrace = cal.extractReconstructed1DTraceCAtHN(ds.planes, ds.dimMap, ds.weakPeaks, target.hsqcH, target.hsqcN);
+            const bestWeak3dPeak = cal.findNearestPeakHN(ds.weakPeaks, target.hsqcH, target.hsqcN, 0.03, 0.30);
+            if (bestWeak3dPeak) {
+                reconWeakPeak3dTrace = cal.extractReconstructed1DTraceCAtHN(ds.planes, ds.dimMap, ds.weakPeaks, bestWeak3dPeak.h_ppm, bestWeak3dPeak.n_ppm);
+            }
+        }
+        if (!hsqcTrace && !peak3dTrace && !reconHsqcTrace && !reconPeak3dTrace && !reconWeakHsqcTrace && !reconWeakPeak3dTrace) return null;
+        return { hsqcTrace, peak3dTrace, reconHsqcTrace, reconPeak3dTrace, reconWeakHsqcTrace, reconWeakPeak3dTrace };
     }
 
     function estimateRobustTraceNoise(residues, key, fallbackNoise) {
@@ -3014,6 +3139,8 @@ var mathTool = new ldwmath();
                     if (r[k].peak3dTrace) r[k].peak3dTrace.noise = noise;
                     if (r[k].reconHsqcTrace) r[k].reconHsqcTrace.noise = noise;
                     if (r[k].reconPeak3dTrace) r[k].reconPeak3dTrace.noise = noise;
+                    if (r[k].reconWeakHsqcTrace) r[k].reconWeakHsqcTrace.noise = noise;
+                    if (r[k].reconWeakPeak3dTrace) r[k].reconWeakPeak3dTrace.noise = noise;
                 }
             }
         }
@@ -3088,6 +3215,31 @@ var mathTool = new ldwmath();
                     noise: peak3dTr.noise || 1,
                     points: getScaledTracePoints(peak3dTr, useSnr)
                 });
+            }
+            if (useRecon && (pack.reconWeakHsqcTrace || pack.reconWeakPeak3dTrace)) {
+                const weakColor = (document.getElementById('color_weak_peak') || {}).value || '#c026d3';
+                if (pack.reconWeakHsqcTrace) {
+                    curves.push({
+                        label: `Recon ${sp.name} Weak @ HSQC/GT`,
+                        color: weakColor,
+                        dashed: true,
+                        opacity: 0.78,
+                        strokeWidth: 1.4,
+                        noise: pack.reconWeakHsqcTrace.noise || 1,
+                        points: getScaledTracePoints(pack.reconWeakHsqcTrace, useSnr)
+                    });
+                }
+                if (pack.reconWeakPeak3dTrace) {
+                    curves.push({
+                        label: `Recon ${sp.name} Weak @ Best 3D`,
+                        color: weakColor,
+                        dashed: false,
+                        opacity: 0.98,
+                        strokeWidth: 1.9,
+                        noise: pack.reconWeakPeak3dTrace.noise || 1,
+                        points: getScaledTracePoints(pack.reconWeakPeak3dTrace, useSnr)
+                    });
+                }
             }
         }
         return curves;
@@ -3392,7 +3544,10 @@ var mathTool = new ldwmath();
 
         const hasReconSpectra = cfg.specs.some(sp => {
             const ds = assignState.datasets[sp.key];
-            return ds && ds.loaded && Array.isArray(ds.peaks) && ds.peaks.length > 0;
+            return ds && ds.loaded && (
+                (Array.isArray(ds.peaks) && ds.peaks.length > 0) ||
+                (Array.isArray(ds.weakPeaks) && ds.weakPeaks.length > 0)
+            );
         });
         if (reconContainer) {
             if (hasReconSpectra && visibleItems.length > 0) {
@@ -3730,6 +3885,17 @@ var mathTool = new ldwmath();
                     }
                 });
             }
+            if (def.key === 'hnca') {
+                const weakPeakInput = document.getElementById('weak_peak_file_hnca');
+                if (weakPeakInput) {
+                    weakPeakInput.addEventListener('change', e => {
+                        if (e.target.files && e.target.files.length > 0) {
+                            load_hnca_weak_peaks(e.target.files[0]);
+                            e.target.value = '';
+                        }
+                    });
+                }
+            }
             const box = document.getElementById('slot_' + def.key);
             if (box) {
                 box.addEventListener('dragover', e => { e.preventDefault(); box.classList.add('drag-over'); });
@@ -3819,6 +3985,8 @@ var mathTool = new ldwmath();
     global.toggle_peak_symbols_2d = toggle_peak_symbols_2d;
     global.toggle_peak_symbols_3d = toggle_peak_symbols_3d;
     global.redraw_all_peak_symbols_assign = redraw_all_peak_symbols_assign;
+    global.redraw_weak_peaks_assign = redraw_weak_peaks_assign;
+    global.load_hnca_weak_peaks = load_hnca_weak_peaks;
     global.parseGroundTruthAssignmentText = parseGroundTruthAssignmentText;
     global.loadGroundTruthFile = loadGroundTruthFile;
     global.toggle_ground_truth_labels = toggle_ground_truth_labels;

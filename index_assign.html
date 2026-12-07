@@ -395,11 +395,13 @@
                         <div class="slot-meta" id="meta_hnca">Accepts .ft3, .ucsf, or multiple .ft2 planes</div>
                         <input type="file" id="file_hnca" accept=".ft3,.ucsf,.ft2" multiple style="display: none;">
                         <input type="file" id="peak_file_hnca" accept=".txt,.tab,.list" style="display: none;">
+                        <input type="file" id="weak_peak_file_hnca" accept=".txt,.tab,.list" style="display: none;">
                         <div class="slot-actions">
                             <button type="button" class="btn-primary" id="btn_load_hnca" onclick="document.getElementById('file_hnca').click()">Read HNCA</button>
                             <button type="button" class="btn-secondary" id="btn_deconv_hnca" onclick="deconvolve_slot('hnca')" disabled>Deconvolve 3D</button>
                             <button type="button" class="btn-secondary" id="btn_save_peaks_hnca" onclick="save_slot_peaks('hnca')" disabled>Save Peaks</button>
                             <button type="button" class="btn-secondary" id="btn_load_peaks_hnca" onclick="document.getElementById('peak_file_hnca').click()">Load Peaks</button>
+                            <button type="button" class="btn-secondary" id="btn_load_weak_peaks_hnca" onclick="document.getElementById('weak_peak_file_hnca').click()">Load Weak Peaks</button>
                         </div>
                     </div>
 
@@ -545,6 +547,8 @@
                         <input type="color" id="color_3d_neg" value="#00cc44" onchange="update_3d_contour_levels_assign()" style="vertical-align: middle;">
                         <label style="margin-left: 12px;"><strong>Peaks:</strong></label>
                         <input type="color" id="color_peak_symbol" value="#00b4d8" onchange="redraw_all_peak_symbols_assign()" style="vertical-align: middle;">
+                        <label style="margin-left: 10px;"><strong>Weak Peaks:</strong></label>
+                        <input type="color" id="color_weak_peak" value="#c026d3" onchange="redraw_weak_peaks_assign()" style="vertical-align: middle;">
                         <label style="margin-left: 12px;"><strong>GT:</strong></label>
                         <input type="color" id="color_ground_truth" value="#dc2626" onchange="redraw_ground_truth_labels()" style="vertical-align: middle;">
                         <label style="margin-left: 14px; cursor: pointer; font-weight: bold;">
@@ -632,6 +636,8 @@
                     <div style="display: inline-flex; align-items: center; gap: 12px; flex-wrap: wrap;">
                         <span>
                             <span style="color: #2563eb; font-weight: bold;">&#9644; HNCA</span>
+                            &nbsp;
+                            <span style="color: #c026d3; font-weight: bold;">&#9644; HNCA Weak (Recon)</span>
                             &nbsp;
                             <span style="color: #ea580c; font-weight: bold;">&#9644; HN(CO)CA</span>
                             <span style="color: #475569; margin-left: 6px;">(Solid: Best 3D peak, Dashed: HSQC/GT peak)</span>
