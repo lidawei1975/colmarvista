@@ -222,17 +222,13 @@
         }
         .plots-side-by-side {
             display: grid;
-            grid-template-columns: repeat(2, auto);
+			grid-template-columns: max-content max-content;
             grid-template-rows: auto auto;
             gap: 16px;
             justify-content: center;
             align-items: start;
-        }
-        @media (max-width: 1380px) {
-            .plots-side-by-side {
-                grid-template-columns: auto;
-                grid-template-rows: auto;
-            }
+			overflow-x: auto;
+			padding-bottom: 6px;
         }
         .plot-panel {
             display: grid;
@@ -257,6 +253,19 @@
             margin: 4px 0 6px 0;
             color: #1e293b;
         }
+		#vis_parent_hsqc,
+		#vis_parent_3d {
+			box-sizing: border-box;
+			padding: 0;
+		}
+		#canvas_parent_hsqc,
+		#canvas_parent_3d,
+		#svg_parent_hsqc,
+		#svg_parent_3d {
+			top: 0;
+			bottom: auto;
+			left: 0;
+		}
         .assign-table {
             width: 100%;
             border-collapse: collapse;

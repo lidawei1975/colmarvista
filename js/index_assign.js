@@ -822,6 +822,21 @@ var mathTool = new ldwmath();
         return plot;
     }
 
+	function resizeAssignmentPlots() {
+		const sourcePlot = assignState.plotHsqc || assignState.plot3d;
+		const xDomain = sourcePlot && sourcePlot.xRange ? sourcePlot.xRange.domain().slice() : null;
+		const yDomain = sourcePlot && sourcePlot.yRange ? sourcePlot.yRange.domain().slice() : null;
+
+		initOrUpdateHsqcPlot();
+		initOrUpdate3dPlot();
+		if (xDomain && yDomain) {
+			syncDomainToPlot(assignState.plotHsqc, xDomain, yDomain);
+			syncDomainToPlot(assignState.plot3d, xDomain, yDomain);
+		}
+		renderHsqcPlot();
+		render3dPlanePlot();
+	}
+
     function initOrUpdateHsqcPlot() {
         const hsqc = assignState.datasets.hsqc;
         if (!hsqc.loaded || !hsqc.specHN) return;
@@ -4004,6 +4019,57 @@ var mathTool = new ldwmath();
                 syncingStripScroll = false;
             });
         }
+
+		const hsqcPlotContainer = document.getElementById('vis_parent_hsqc');
+		const threeDPlotContainer = document.getElementById('vis_parent_3d');
+		if (typeof global.ResizeObserver === 'function' && hsqcPlotContainer && threeDPlotContainer) {
+			let linkedPlotRaf = 0;
+			let lastLinkedSize = '';
+			let activeResizePlot = null;
+			let activeResizeTimer = 0;
+			const trackResizePlot = event => {
+				activeResizePlot = event.currentTarget;
+				if (activeResizeTimer) clearTimeout(activeResizeTimer);
+			};
+			hsqcPlotContainer.addEventListener('pointerdown', trackResizePlot);
+			threeDPlotContainer.addEventListener('pointerdown', trackResizePlot);
+			window.addEventListener('pointerup', () => {
+				if (activeResizeTimer) clearTimeout(activeResizeTimer);
+				activeResizeTimer = setTimeout(() => {
+					activeResizePlot = null;
+					activeResizeTimer = 0;
+				}, 150);
+			});
+			const plotResizeObserver = new ResizeObserver(entries => {
+				const candidates = entries.filter(entry =>
+					entry.target === hsqcPlotContainer || entry.target === threeDPlotContainer
+				);
+				const source = activeResizePlot
+					? candidates.find(entry => entry.target === activeResizePlot)
+					: candidates[0];
+				if (!source) return;
+				const sourceRect = source.target.getBoundingClientRect();
+				const peer = source.target === hsqcPlotContainer ? threeDPlotContainer : hsqcPlotContainer;
+				const width = Math.round(sourceRect.width);
+				const height = Math.round(sourceRect.height);
+				const sizeKey = `${width}x${height}`;
+
+				const peerRect = peer.getBoundingClientRect();
+				if (Math.abs(peerRect.width - width) > 0.5 || Math.abs(peerRect.height - height) > 0.5) {
+					peer.style.width = width;
+					peer.style.height = height;
+				}
+				if (sizeKey === lastLinkedSize) return;
+				lastLinkedSize = sizeKey;
+				if (linkedPlotRaf) cancelAnimationFrame(linkedPlotRaf);
+				linkedPlotRaf = requestAnimationFrame(() => {
+					linkedPlotRaf = 0;
+					resizeAssignmentPlots();
+				});
+			});
+			plotResizeObserver.observe(hsqcPlotContainer);
+			plotResizeObserver.observe(threeDPlotContainer);
+		}
 
         if (typeof global.ResizeObserver === 'function' && stripContainers.length > 0) {
             let lastStripW = 0;
