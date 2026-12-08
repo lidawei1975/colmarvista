@@ -289,8 +289,8 @@ var mathTool = new ldwmath();
         return {
             top: Math.round(25 * scale),
             right: Math.round(35 * scale),
-            bottom: Math.round(70 * scale),
-            left: Math.round(85 * scale)
+			bottom: Math.max(110, Math.round(125 * scale)),
+			left: Math.max(145, Math.round(165 * scale))
         };
     }
 
@@ -772,7 +772,7 @@ var mathTool = new ldwmath();
 
     function initPlotInstance(containerId, canvasId, svgId, inforId, spec) {
         const cr = getContentSize(containerId);
-        const fontSize = 22;
+		const fontSize = 28;
         const margins = getAssignPlotMargins(fontSize);
         const plotW = Math.max(0, cr.width - margins.left - margins.right);
         const plotH = Math.max(0, cr.height - margins.top - margins.bottom);
@@ -3280,8 +3280,17 @@ var mathTool = new ldwmath();
         return [leftBound - span * 0.06, rightBound + span * 0.10];
     }
 
+	function normalizeCarbonShiftDomain(domain) {
+		if (!Array.isArray(domain) || domain.length < 2 ||
+			!Number.isFinite(domain[0]) || !Number.isFinite(domain[1])) {
+			return domain;
+		}
+		return domain[0] >= domain[1] ? [domain[0], domain[1]] : [domain[1], domain[0]];
+	}
+
     function renderAssignmentStripSvg(svgEl, item, yDomain, options) {
         if (!svgEl || typeof global.d3 === 'undefined') return;
+		yDomain = normalizeCarbonShiftDomain(yDomain);
         const d3 = global.d3;
         const svg = d3.select(svgEl);
         svg.selectAll('*').remove();
@@ -3290,7 +3299,7 @@ var mathTool = new ldwmath();
         const width = Math.max(180, Math.floor((rect && rect.width) || svgEl.clientWidth || 220));
         const height = Math.max(360, Math.floor((rect && rect.height) || svgEl.clientHeight || 620));
         svg.attr('viewBox', `0 0 ${width} ${height}`).attr('preserveAspectRatio', 'none');
-        const m = { left: 36, right: 12, top: 8, bottom: 22 };
+		const m = { left: 58, right: 14, top: 8, bottom: 68 };
         const plotWidth = Math.max(10, width - m.left - m.right);
         const plotHeight = Math.max(10, height - m.top - m.bottom);
 
@@ -3328,13 +3337,23 @@ var mathTool = new ldwmath();
 
         svg.append('g')
             .attr('transform', `translate(${m.left},0)`)
-            .style('font-size', '9px')
+			.style('font-size', '14px')
             .call(d3.axisLeft(yScale).ticks(7));
 
         svg.append('g')
             .attr('transform', `translate(0,${m.top + plotHeight})`)
-            .style('font-size', '9px')
+			.style('font-size', '14px')
             .call(d3.axisBottom(xScale).ticks(2).tickFormat(formatAmpTick));
+
+		svg.append('text')
+			.attr('class', 'assign-strip-xlabel')
+			.attr('x', m.left + plotWidth / 2)
+			.attr('y', height - 4)
+			.attr('text-anchor', 'middle')
+			.style('font-size', '16px')
+			.style('font-weight', 'bold')
+			.style('fill', '#334155')
+			.text(options.useSnr ? 'SNR' : 'Intensity');
 
         const plotGroup = svg.append('g').attr('clip-path', `url(#${clipId})`);
 
@@ -3404,7 +3423,10 @@ var mathTool = new ldwmath();
                 if (!event.selection) return;
                 const [py0, py1] = event.selection;
                 if (Math.abs(py1 - py0) < 3) return;
-                assignState.assignmentView[domainProp] = [yScale.invert(py0), yScale.invert(py1)];
+				assignState.assignmentView[domainProp] = normalizeCarbonShiftDomain([
+					yScale.invert(py0),
+					yScale.invert(py1)
+				]);
                 render_assignment_cross_sections();
             });
 
@@ -3415,12 +3437,14 @@ var mathTool = new ldwmath();
             const rect = svgEl.getBoundingClientRect();
             const mouseY = Math.max(m.top, Math.min(m.top + plotHeight, event.clientY - rect.top));
             const pivotPpm = yScale.invert(mouseY);
-            const span = yDomain[1] - yDomain[0];
+			const highPpm = yDomain[0];
+			const lowPpm = yDomain[1];
+			const span = highPpm - lowPpm;
             const k = event.deltaY > 0 ? 1.15 : 0.85;
             const newSpan = span * k;
-            const ratio = Math.abs(span) > 1e-12 ? (pivotPpm - yDomain[0]) / span : 0.5;
-            const newStart = pivotPpm - newSpan * ratio;
-            assignState.assignmentView[domainProp] = [newStart, newStart + newSpan];
+			const ratio = Math.abs(span) > 1e-12 ? (pivotPpm - lowPpm) / span : 0.5;
+			const newLow = pivotPpm - newSpan * ratio;
+			assignState.assignmentView[domainProp] = [newLow + newSpan, newLow];
             render_assignment_cross_sections();
         });
 
@@ -3456,6 +3480,7 @@ var mathTool = new ldwmath();
 
         const visibleCurves = visibleItems.map(item => buildStripCurves(item, cfg.useSnr, cfg.specs, useRecon));
         const sharedXDomain = cfg.sharedXScale ? computeAmplitudeDomainForCurves(visibleCurves, yDomain, cfg.useSnr) : null;
+		const stripPlots = [];
 
         visibleItems.forEach((item, localIdx) => {
             const card = document.createElement('div');
@@ -3496,7 +3521,10 @@ var mathTool = new ldwmath();
 
             card.append(header, sub, svg);
             container.appendChild(card);
+			stripPlots.push({ svg, item, localIdx });
+		});
 
+		for (const { svg, item, localIdx } of stripPlots) {
             renderAssignmentStripSvg(svg, item, yDomain, {
                 useSnr: cfg.useSnr,
                 showGtMarkers: cfg.showGtMarkers,
@@ -3506,7 +3534,7 @@ var mathTool = new ldwmath();
                 curves: visibleCurves[localIdx],
                 sharedXDomain
             });
-        });
+		}
     }
 
     function renderStripListPanel(cfg) {
@@ -3539,7 +3567,8 @@ var mathTool = new ldwmath();
 
         updateWindowNavControls(cfg, av.windowStart, sliceEnd, total, maxStart);
 
-        const yDomain = av[cfg.domainProp] || av[cfg.fullDomainProp] || cfg.defaultDomain;
+		const yDomain = normalizeCarbonShiftDomain(av[cfg.domainProp] || av[cfg.fullDomainProp] || cfg.defaultDomain);
+		av[cfg.domainProp] = yDomain.slice();
         renderStripRow(container, visibleItems, cfg.svgPrefix, yDomain, cfg, false);
 
         const hasReconSpectra = cfg.specs.some(sp => {
@@ -3671,14 +3700,14 @@ var mathTool = new ldwmath();
     function reset_assignment_c_zoom() {
         const av = assignState.assignmentView;
         if (!av.cFullDomain) return;
-        av.cDomain = av.cFullDomain.slice();
+		av.cDomain = normalizeCarbonShiftDomain(av.cFullDomain).slice();
         render_assignment_cross_sections();
     }
 
     function reset_assignment_co_zoom() {
         const av = assignState.assignmentView;
         if (!av.coFullDomain) return;
-        av.coDomain = av.coFullDomain.slice();
+		av.coDomain = normalizeCarbonShiftDomain(av.coFullDomain).slice();
         render_assignment_cross_sections();
     }
 
