@@ -48,6 +48,7 @@ var mathTool = new ldwmath();
             cFullDomain: null,
             coDomain: null,
             coFullDomain: null,
+			xDomains: {},
             residues: []
         },
         isSyncingPlots: false,
@@ -197,8 +198,8 @@ var mathTool = new ldwmath();
             if (savePeaksBtn) savePeaksBtn.disabled = !(ds.peaks && ds.peaks.length > 0) || assignState.isDeconvolving;
             const loadPeaksBtn = document.getElementById('btn_load_peaks_' + def.key);
             if (loadPeaksBtn) loadPeaksBtn.disabled = assignState.isDeconvolving;
-            if (def.key === 'hnca') {
-                const loadWeakBtn = document.getElementById('btn_load_weak_peaks_hnca');
+			if (def.key === 'hnca' || def.key === 'hncoca') {
+				const loadWeakBtn = document.getElementById('btn_load_weak_peaks_' + def.key);
                 if (loadWeakBtn) loadWeakBtn.disabled = assignState.isDeconvolving;
             }
 
@@ -1147,11 +1148,17 @@ var mathTool = new ldwmath();
             return;
         }
         const color = (document.getElementById('color_peak_symbol') || {}).value || '#00b4d8';
-        const weakColor = (document.getElementById('color_weak_peak') || {}).value || '#c026d3';
+		const weakColor = getWeakPeakColor(ds ? ds.key : null);
         const markers = [];
         if (hasMain) append3dPeakMarkers(markers, ds.peaks, color, assignState.use3dMaxProjection, ds.currentSliceIndex);
         if (hasWeak) append3dPeakMarkers(markers, ds.weakPeaks, weakColor, assignState.use3dMaxProjection, ds.currentSliceIndex);
         assignState.plot3d.add_extra_peaks(markers);
+    }
+
+    function getWeakPeakColor(slotKey) {
+		const inputId = slotKey === 'hncoca' ? 'color_weak_peak_hncoca' : 'color_weak_peak';
+		const fallback = slotKey === 'hncoca' ? '#0891b2' : '#c026d3';
+		return (document.getElementById(inputId) || {}).value || fallback;
     }
 
     // -------------------------------------------------------------------------
@@ -2569,8 +2576,8 @@ var mathTool = new ldwmath();
         }
     }
 
-    async function load_hnca_weak_peaks(file, options = {}) {
-        const ds = assignState.datasets.hnca;
+    async function load_weak_peaks(slotKey, file, options = {}) {
+		const ds = assignState.datasets[slotKey];
         if (!ds || !file) return;
         try {
             const text = await file.text();
@@ -2601,24 +2608,32 @@ var mathTool = new ldwmath();
             const badgeStr = ds.peaks.length > 0
                 ? `${ds.peaks.length} + ${weakPeaks.length} weak`
                 : `${weakPeaks.length} weak peaks`;
-            setSlotBadge('hnca', badgeStr, ds.peaks.length > 0 ? 'deconvolved' : 'loaded');
-            appendAssignLog(`[weak-peaks] Loaded ${weakPeaks.length} weak peaks into 3D HNCA from ${file.name}`);
+			setSlotBadge(slotKey, badgeStr, ds.peaks.length > 0 ? 'deconvolved' : 'loaded');
+			appendAssignLog(`[weak-peaks] Loaded ${weakPeaks.length} weak peaks into ${ds.label} from ${file.name}`);
 
-            if (assignState.active3dKey === 'hnca') {
+			if (assignState.active3dKey === slotKey) {
                 draw3dPeakSymbols();
             }
             updateControlsAvailability();
             refreshOpenAssignmentCrossSections();
             if (!options.suppressToast) {
-                setWasmMessage(`Loaded ${weakPeaks.length} HNCA weak peaks from ${file.name}.`, 3500);
+				setWasmMessage(`Loaded ${weakPeaks.length} ${ds.label} weak peaks from ${file.name}.`, 3500);
             }
         } catch (err) {
             console.error(err);
-            appendAssignLog(`[error] Failed to load HNCA weak peaks: ${err.message}`);
+			appendAssignLog(`[error] Failed to load ${ds.label} weak peaks: ${err.message}`);
             if (!options.suppressAlerts) {
-                alert(`Failed to load HNCA weak peaks: ${err.message}`);
+				alert(`Failed to load ${ds.label} weak peaks: ${err.message}`);
             }
         }
+    }
+
+    function load_hnca_weak_peaks(file, options = {}) {
+		return load_weak_peaks('hnca', file, options);
+    }
+
+    function load_hncoca_weak_peaks(file, options = {}) {
+		return load_weak_peaks('hncoca', file, options);
     }
 
     function redraw_weak_peaks_assign() {
@@ -2675,11 +2690,12 @@ var mathTool = new ldwmath();
         if (!slotKey) return null;
 
         const isPeakExt = (ext === 'tab' || ext === 'list');
-        if (slotKey === 'hnca' && (isPeakExt || ext === 'txt') && /_weak[-_]?peaks?$/.test(normStem)) {
+		if ((slotKey === 'hnca' || slotKey === 'hncoca') &&
+			(isPeakExt || ext === 'txt') && /_weak[-_]?peaks?$/.test(normStem)) {
             return {
                 slotKey,
                 role: 'weak_peaks',
-                priority: normStem === 'hnca_weak_peaks' ? 0 : 1,
+				priority: normStem === `${slotKey}_weak_peaks` ? 0 : 1,
                 file
             };
         }
@@ -2794,8 +2810,8 @@ var mathTool = new ldwmath();
                 await load_slot_peaks(def.key, p.peaks.file, { skipAutoCalibrate: true, suppressAlerts: true });
                 loadedPeaksLabels.push(`${def.label} (${p.peaks.file.name})`);
             }
-            if (def.key === 'hnca' && p.weakPeaks) {
-                await load_hnca_weak_peaks(p.weakPeaks.file, { suppressAlerts: true, suppressToast: true });
+			if ((def.key === 'hnca' || def.key === 'hncoca') && p.weakPeaks) {
+				await load_weak_peaks(def.key, p.weakPeaks.file, { suppressAlerts: true, suppressToast: true });
                 loadedPeaksLabels.push(`${def.label} Weak (${p.weakPeaks.file.name})`);
             }
         }
@@ -3069,7 +3085,9 @@ var mathTool = new ldwmath();
         }
         let reconWeakHsqcTrace = null;
         let reconWeakPeak3dTrace = null;
-        if (ds.key === 'hnca' && Array.isArray(ds.weakPeaks) && ds.weakPeaks.length > 0 && typeof cal.extractReconstructed1DTraceCAtHN === 'function') {
+		if ((ds.key === 'hnca' || ds.key === 'hncoca') &&
+			Array.isArray(ds.weakPeaks) && ds.weakPeaks.length > 0 &&
+			typeof cal.extractReconstructed1DTraceCAtHN === 'function') {
             reconWeakHsqcTrace = cal.extractReconstructed1DTraceCAtHN(ds.planes, ds.dimMap, ds.weakPeaks, target.hsqcH, target.hsqcN);
             const bestWeak3dPeak = cal.findNearestPeakHN(ds.weakPeaks, target.hsqcH, target.hsqcN, 0.03, 0.30);
             if (bestWeak3dPeak) {
@@ -3217,7 +3235,7 @@ var mathTool = new ldwmath();
                 });
             }
             if (useRecon && (pack.reconWeakHsqcTrace || pack.reconWeakPeak3dTrace)) {
-                const weakColor = (document.getElementById('color_weak_peak') || {}).value || '#c026d3';
+				const weakColor = getWeakPeakColor(sp.key);
                 if (pack.reconWeakHsqcTrace) {
                     curves.push({
                         label: `Recon ${sp.name} Weak @ HSQC/GT`,
@@ -3308,7 +3326,9 @@ var mathTool = new ldwmath();
             .domain(yDomain)
             .range([m.top + plotHeight, m.top]);
 
-        const xDomain = options.sharedXDomain || computeAmplitudeDomainForCurves([curves], yDomain, options.useSnr);
+		const baseXDomain = options.sharedXDomain || computeAmplitudeDomainForCurves([curves], yDomain, options.useSnr);
+		const savedXDomain = assignState.assignmentView.xDomains[svgEl.id];
+		const xDomain = savedXDomain && savedXDomain[0] < savedXDomain[1] ? savedXDomain : baseXDomain;
         const [xMin, xMax] = xDomain;
 
         const xScale = d3.scaleLinear()
@@ -3416,39 +3436,42 @@ var mathTool = new ldwmath();
 
         const domainProp = options.domainProp || 'cDomain';
         const onResetZoom = options.onResetZoom || reset_assignment_c_zoom;
-
-        const brush = d3.brushY()
-            .extent([[m.left, m.top], [m.left + plotWidth, m.top + plotHeight]])
-            .on('end', function (event) {
-                if (!event.selection) return;
-                const [py0, py1] = event.selection;
-                if (Math.abs(py1 - py0) < 3) return;
-				assignState.assignmentView[domainProp] = normalizeCarbonShiftDomain([
-					yScale.invert(py0),
-					yScale.invert(py1)
-				]);
-                render_assignment_cross_sections();
-            });
-
-        svg.append('g').attr('class', 'brush').call(brush);
+		const xAxisY = m.top + plotHeight;
 
         svg.on('wheel', function (event) {
-            event.preventDefault();
             const rect = svgEl.getBoundingClientRect();
-            const mouseY = Math.max(m.top, Math.min(m.top + plotHeight, event.clientY - rect.top));
-            const pivotPpm = yScale.invert(mouseY);
-			const highPpm = yDomain[0];
-			const lowPpm = yDomain[1];
-			const span = highPpm - lowPpm;
+			const mouseX = event.clientX - rect.left;
+			const mouseY = event.clientY - rect.top;
+			const zoomX = mouseY > xAxisY;
+			const zoomY = mouseX < m.left;
+			if (!zoomX && !zoomY) return;
+
+			event.preventDefault();
             const k = event.deltaY > 0 ? 1.15 : 0.85;
-            const newSpan = span * k;
-			const ratio = Math.abs(span) > 1e-12 ? (pivotPpm - lowPpm) / span : 0.5;
-			const newLow = pivotPpm - newSpan * ratio;
-			assignState.assignmentView[domainProp] = [newLow + newSpan, newLow];
+			if (zoomX) {
+				const pivot = xScale.invert(Math.max(m.left, Math.min(m.left + plotWidth, mouseX)));
+				const low = xDomain[0];
+				const high = xDomain[1];
+				const span = high - low;
+				const newSpan = span * k;
+				const ratio = Math.abs(span) > 1e-12 ? (pivot - low) / span : 0.5;
+				const newLow = pivot - newSpan * ratio;
+				assignState.assignmentView.xDomains[svgEl.id] = [newLow, newLow + newSpan];
+			} else {
+				const pivotPpm = yScale.invert(Math.max(m.top, Math.min(xAxisY, mouseY)));
+				const highPpm = yDomain[0];
+				const lowPpm = yDomain[1];
+				const span = highPpm - lowPpm;
+				const newSpan = span * k;
+				const ratio = Math.abs(span) > 1e-12 ? (pivotPpm - lowPpm) / span : 0.5;
+				const newLow = pivotPpm - newSpan * ratio;
+				assignState.assignmentView[domainProp] = [newLow + newSpan, newLow];
+			}
             render_assignment_cross_sections();
         });
 
         svg.on('dblclick', function () {
+			delete assignState.assignmentView.xDomains[svgEl.id];
             onResetZoom();
         });
     }
@@ -3701,6 +3724,8 @@ var mathTool = new ldwmath();
         const av = assignState.assignmentView;
         if (!av.cFullDomain) return;
 		av.cDomain = normalizeCarbonShiftDomain(av.cFullDomain).slice();
+		Object.keys(av.xDomains).filter(id => id.startsWith('assign_strip_') || id.startsWith('assign_recon_strip_'))
+			.forEach(id => delete av.xDomains[id]);
         render_assignment_cross_sections();
     }
 
@@ -3708,6 +3733,8 @@ var mathTool = new ldwmath();
         const av = assignState.assignmentView;
         if (!av.coFullDomain) return;
 		av.coDomain = normalizeCarbonShiftDomain(av.coFullDomain).slice();
+		Object.keys(av.xDomains).filter(id => id.startsWith('assign_co_strip_') || id.startsWith('assign_co_recon_strip_'))
+			.forEach(id => delete av.xDomains[id]);
         render_assignment_cross_sections();
     }
 
@@ -3914,12 +3941,12 @@ var mathTool = new ldwmath();
                     }
                 });
             }
-            if (def.key === 'hnca') {
-                const weakPeakInput = document.getElementById('weak_peak_file_hnca');
+			if (def.key === 'hnca' || def.key === 'hncoca') {
+				const weakPeakInput = document.getElementById('weak_peak_file_' + def.key);
                 if (weakPeakInput) {
                     weakPeakInput.addEventListener('change', e => {
                         if (e.target.files && e.target.files.length > 0) {
-                            load_hnca_weak_peaks(e.target.files[0]);
+							load_weak_peaks(def.key, e.target.files[0]);
                             e.target.value = '';
                         }
                     });
@@ -4016,6 +4043,7 @@ var mathTool = new ldwmath();
     global.redraw_all_peak_symbols_assign = redraw_all_peak_symbols_assign;
     global.redraw_weak_peaks_assign = redraw_weak_peaks_assign;
     global.load_hnca_weak_peaks = load_hnca_weak_peaks;
+    global.load_hncoca_weak_peaks = load_hncoca_weak_peaks;
     global.parseGroundTruthAssignmentText = parseGroundTruthAssignmentText;
     global.loadGroundTruthFile = loadGroundTruthFile;
     global.toggle_ground_truth_labels = toggle_ground_truth_labels;
