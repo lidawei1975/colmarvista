@@ -49,6 +49,7 @@ var mathTool = new ldwmath();
             coDomain: null,
             coFullDomain: null,
 			xDomains: {},
+            showReconWeak: { hnca: true, hncoca: true },
             residues: []
         },
         isSyncingPlots: false,
@@ -2714,12 +2715,30 @@ var mathTool = new ldwmath();
                 file
             };
         }
+        if ((slotKey === 'hnca' || slotKey === 'hncoca') &&
+            ext === 'txt' && normStem === `${slotKey}_weak`) {
+            return {
+                slotKey,
+                role: 'weak_peaks',
+                priority: 1,
+                file
+            };
+        }
         const isPeakName = /_peaks?$|_fitted_peaks?$/.test(normStem);
         if (isPeakExt || (ext === 'txt' && isPeakName)) {
             return {
                 slotKey,
                 role: 'peaks',
                 priority: normStem === `${slotKey}_peaks` ? 0 : 1,
+                file
+            };
+        }
+        if ((slotKey === 'hnca' || slotKey === 'hncoca') &&
+            ext === 'txt' && normStem === slotKey) {
+            return {
+                slotKey,
+                role: 'peaks',
+                priority: 1,
                 file
             };
         }
@@ -3220,6 +3239,7 @@ var mathTool = new ldwmath();
     function buildStripCurves(item, useSnr, specsArg, useRecon = false) {
         const curves = [];
         const specs = specsArg || CA_STRIP_SPECS;
+        const showReconWeak = assignState.assignmentView.showReconWeak || {};
 
         for (const sp of specs) {
             const pack = item[sp.key];
@@ -3249,7 +3269,8 @@ var mathTool = new ldwmath();
                     points: getScaledTracePoints(peak3dTr, useSnr)
                 });
             }
-            if (useRecon && (pack.reconWeakHsqcTrace || pack.reconWeakPeak3dTrace)) {
+            if (useRecon && showReconWeak[sp.key] !== false &&
+                (pack.reconWeakHsqcTrace || pack.reconWeakPeak3dTrace)) {
 				const weakColor = getWeakPeakColor(sp.key);
                 if (pack.reconWeakHsqcTrace) {
                     curves.push({
@@ -3575,6 +3596,39 @@ var mathTool = new ldwmath();
 		}
     }
 
+    function toggleReconWeakTrace(slotKey) {
+        const av = assignState.assignmentView;
+        if (!av.showReconWeak) av.showReconWeak = { hnca: true, hncoca: true };
+        av.showReconWeak[slotKey] = av.showReconWeak[slotKey] === false ? true : false;
+        render_assignment_cross_sections();
+    }
+
+    function updateReconWeakLegend() {
+        const legend = document.getElementById('assignment_recon_legend');
+        if (!legend) return;
+        const av = assignState.assignmentView;
+        const show = av.showReconWeak || { hnca: true, hncoca: true };
+        const entries = [
+            { key: 'hnca', label: 'HNCA Weak (Recon)', color: getWeakPeakColor('hnca') },
+            { key: 'hncoca', label: 'HN(CO)CA Weak (Recon)', color: getWeakPeakColor('hncoca') }
+        ];
+        legend.replaceChildren();
+        for (const entry of entries) {
+            const ds = assignState.datasets[entry.key];
+            if (!ds || !Array.isArray(ds.weakPeaks) || ds.weakPeaks.length === 0) continue;
+            const visible = show[entry.key] !== false;
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.style.cssText = `border: 0; background: transparent; color: ${visible ? entry.color : '#94a3b8'}; cursor: pointer; padding: 0; font-size: 12px; text-decoration: ${visible ? 'none' : 'line-through'};`;
+            button.textContent = entry.label;
+            button.title = `${visible ? 'Hide' : 'Show'} ${entry.label}`;
+            button.setAttribute('aria-pressed', visible ? 'true' : 'false');
+            button.onclick = () => toggleReconWeakTrace(entry.key);
+            legend.appendChild(button);
+        }
+        legend.style.display = legend.children.length > 0 ? 'inline-flex' : 'none';
+    }
+
     function renderStripListPanel(cfg) {
         const av = assignState.assignmentView;
         const cardEl = document.getElementById(cfg.cardId);
@@ -3619,6 +3673,7 @@ var mathTool = new ldwmath();
         if (reconContainer) {
             if (hasReconSpectra && visibleItems.length > 0) {
                 if (reconHeader) reconHeader.style.display = 'block';
+                if (cfg.reconHeaderId === 'assignment_recon_row_header') updateReconWeakLegend();
                 reconContainer.style.display = 'flex';
                 renderStripRow(reconContainer, visibleItems, cfg.reconSvgPrefix, yDomain, cfg, true);
             } else {

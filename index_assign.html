@@ -374,7 +374,7 @@
                     onclick="document.getElementById('folder_step1').click()"
                     style="border: 2px dashed #60a5fa; border-radius: 8px; background: #eff6ff; padding: 10px 14px; margin-bottom: 12px; cursor: pointer; text-align: center; font-size: 13px; color: #1e3a8a;">
                     <strong>Click here to select a folder</strong> (or drag &amp; drop a folder) to auto-match spectra &amp; peaks
-                    <span style="color: #475569;">(e.g., <code>hsqc.ft2</code>, <code>hsqc_peaks.txt</code>, <code>hnca.ft3</code>, <code>hnca_peaks.txt</code>, <code>hncoca.ft3</code>, <code>hnco.ft3</code>, <code>hncaco.ft3</code>)</span>
+                    <span style="color: #475569;">(e.g., <code>hsqc.ft2</code>, <code>hsqc_peaks.txt</code>, <code>hnca.ft3</code>, <code>hnca_peaks.txt</code> or <code>hnca.txt</code>, <code>hnca_weak_peaks.txt</code> or <code>hnca_weak.txt</code>, <code>hncoca.ft3</code>, <code>hncoca_peaks.txt</code> or <code>hncoca.txt</code>, <code>hncoca_weak_peaks.txt</code> or <code>hncoca_weak.txt</code>, <code>hnco.ft3</code>, <code>hncaco.ft3</code>)</span>
                     <div id="step1_folder_status" style="margin-top: 4px; font-size: 12px; font-weight: bold; color: #0f766e;"></div>
                 </div>
                 <div class="slot-grid">
@@ -677,6 +677,7 @@
                 <div class="assign-strip-list" id="assignment_strip_list"></div>
                 <div id="assignment_recon_row_header" style="display: none; margin: 12px 0 6px; padding-top: 8px; border-top: 1px dashed #cbd5e1; font-size: 13px; font-weight: bold; color: #334155;">
                     Reconstructed Spectrum (from Deconvolved Peaks) — HNCA &amp; HN(CO)CA
+                    <span id="assignment_recon_legend" style="display: inline-flex; gap: 10px; margin-left: 12px; font-size: 12px; font-weight: normal;"></span>
                 </div>
                 <div class="assign-strip-list" id="assignment_recon_strip_list" style="display: none;"></div>
             </div>
