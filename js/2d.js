@@ -11073,7 +11073,7 @@ async function apply_baseline_correction() {
  */
 
 /**
- * Parse an assignment file (Sparky .list, NMRPipe .tab, or whitespace-delimited table)
+ * Parse a Sparky .list, NMRPipe .tab, or plain-text assignment table, including Index/AA/H/N tables
  * @param {string} content - Raw text content of the assignment file
  * @param {cpeaks} [target_peaks] - Optional target peak object to aid coordinate heuristic
  * @returns {Array<{label: string, x: number, y: number}>} Array of parsed assignment objects
@@ -11085,6 +11085,7 @@ function parse_assignment_text(content, target_peaks) {
     let headerAssIdx = -1;
     let headerW1Idx = -1;
     let headerW2Idx = -1;
+    let residueColumns = null;
     let dataStartIndex = 0;
 
     // Scan for header line
@@ -11103,6 +11104,18 @@ function parse_assignment_text(content, target_peaks) {
             headerAssIdx = assIdx;
             headerW1Idx = w1Idx;
             headerW2Idx = w2Idx;
+            dataStartIndex = i + 1;
+            break;
+        }
+
+        const tabDelimited = lines[i].includes('\t');
+        const residueHeader = tabDelimited ? lines[i].split('\t').map(t => t.trim().toLowerCase()) : lower;
+        const index = residueHeader.indexOf('index');
+        const aa = residueHeader.indexOf('aa');
+        const h = residueHeader.indexOf('h');
+        const n = residueHeader.indexOf('n');
+        if (index !== -1 && aa !== -1 && h !== -1 && n !== -1) {
+            residueColumns = { index, aa, h, n, tabDelimited };
             dataStartIndex = i + 1;
             break;
         }
@@ -11128,6 +11141,22 @@ function parse_assignment_text(content, target_peaks) {
     for (let i = dataStartIndex; i < lines.length; i++) {
         const line = lines[i].trim();
         if (!line || line.startsWith('#') || line.startsWith('!') || line.startsWith('REMARK') || line.startsWith('DATA') || line.startsWith('VARS') || line.startsWith('FORMAT')) continue;
+
+        if (residueColumns) {
+            const fields = residueColumns.tabDelimited ? lines[i].split('\t').map(t => t.trim()) : line.split(/\s+/);
+            const index = fields[residueColumns.index];
+            const aa = fields[residueColumns.aa];
+            const h = fields[residueColumns.h];
+            const n = fields[residueColumns.n];
+            if (!/^[+-]?\d+$/.test(index) || !aa || !h || !n) continue;
+
+            const x = Number(h);
+            const y = Number(n);
+            if (Number.isFinite(x) && Number.isFinite(y)) {
+                records.push({ label: `${index}${aa}`, x, y });
+            }
+            continue;
+        }
 
         const tokens = line.split(/\s+/);
         if (tokens.length < 3) continue;
