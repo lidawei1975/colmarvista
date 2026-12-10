@@ -2673,16 +2673,17 @@ var mathTool = new ldwmath();
         const rawStem = rawName.slice(0, dotIdx);
         const normStem = rawStem.replace(/[()]/g, '');
 
-        if ((ext === 'txt' || ext === 'tsv' || ext === 'csv') &&
-            !/peaks?/.test(normStem) &&
-            /^(ground[-_]?truth|gt|assignments?)([-_].*)?$/.test(normStem)) {
-            return {
-                slotKey: 'ground_truth',
-                role: 'ground_truth',
-                priority: /^(ground[-_]?truth|assignments?)$/.test(normStem) ? 0 : 1,
-                file
-            };
-        }
+		const isGroundTruthName = /(?:^|[-_])(ground[-_]?truth|gt|assignments?)(?:[-_]|$)/.test(normStem);
+		if ((ext === 'txt' || ext === 'tsv' || ext === 'csv') &&
+			!/peaks?/.test(normStem) &&
+			isGroundTruthName) {
+			return {
+				slotKey: 'ground_truth',
+				role: 'ground_truth',
+				priority: /^(ground[-_]?truth|gt|assignments?)$/.test(normStem) ? 0 : 1,
+				file
+			};
+		}
 
         // Match longest keys first so hncaco/hncoca take priority over hnca/hnco
         const slotMatchRe = /^(hncoca|hncaco|hsqc|hnca|hnco)(?:$|[-_].*)/;
@@ -2725,23 +2726,14 @@ var mathTool = new ldwmath();
             };
         }
         const isPeakName = /_peaks?$|_fitted_peaks?$/.test(normStem);
-        if (isPeakExt || (ext === 'txt' && isPeakName)) {
-            return {
-                slotKey,
-                role: 'peaks',
-                priority: normStem === `${slotKey}_peaks` ? 0 : 1,
-                file
-            };
-        }
-        if ((slotKey === 'hnca' || slotKey === 'hncoca') &&
-            ext === 'txt' && normStem === slotKey) {
-            return {
-                slotKey,
-                role: 'peaks',
-                priority: 1,
-                file
-            };
-        }
+		if (isPeakExt || (ext === 'txt' && (isPeakName || normStem === slotKey))) {
+			return {
+				slotKey,
+				role: 'peaks',
+				priority: normStem === `${slotKey}_peaks` ? 0 : (normStem === slotKey ? 1 : 2),
+				file
+			};
+		}
 
         if (slotKey === 'hsqc') {
             if (ext === 'ft2' || ext === 'ucsf' || (ext === 'txt' && !isPeakName)) {
