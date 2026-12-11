@@ -79,15 +79,7 @@
             const button = document.querySelector('[data-command="plot-controls"]');
             if (!dialog || !backdrop) return;
 
-            if (open && document.body.classList.contains("windows-peak-editing-open")) {
-                setPeakEditingOpen(false);
-            }
-            if (open && document.body.classList.contains("windows-magnifier-settings-open")) {
-                setMagnifierSettingsOpen(false);
-            }
-            if (open && document.body.classList.contains("windows-spec-edit-open")) {
-                setSpecEditOpen(false);
-            }
+            if (open && !dialog.classList.contains("windows-plot-controls-open")) closeActiveDialog();
 
             dialog.classList.toggle("windows-plot-controls-hidden", !open);
             dialog.classList.toggle("windows-plot-controls-open", open);
@@ -113,15 +105,7 @@
             const button = document.querySelector('[data-command="peak-editing"]');
             if (!dialog || !backdrop) return;
 
-            if (open && document.body.classList.contains("windows-plot-controls-open")) {
-                setPlotControlsOpen(false);
-            }
-            if (open && document.body.classList.contains("windows-magnifier-settings-open")) {
-                setMagnifierSettingsOpen(false);
-            }
-            if (open && document.body.classList.contains("windows-spec-edit-open")) {
-                setSpecEditOpen(false);
-            }
+            if (open && !dialog.classList.contains("windows-peak-editing-open")) closeActiveDialog();
 
             dialog.classList.toggle("windows-peak-editing-hidden", !open);
             dialog.classList.toggle("windows-peak-editing-open", open);
@@ -145,15 +129,7 @@
             const button = document.querySelector('[data-command="magnifier-toggle"]');
             if (!dialog || !backdrop) return;
 
-            if (open && document.body.classList.contains("windows-plot-controls-open")) {
-                setPlotControlsOpen(false);
-            }
-            if (open && document.body.classList.contains("windows-peak-editing-open")) {
-                setPeakEditingOpen(false);
-            }
-            if (open && document.body.classList.contains("windows-spec-edit-open")) {
-                setSpecEditOpen(false);
-            }
+            if (open && !dialog.classList.contains("windows-magnifier-settings-open")) closeActiveDialog();
 
             dialog.classList.toggle("windows-magnifier-settings-hidden", !open);
             dialog.classList.toggle("windows-magnifier-settings-open", open);
@@ -164,6 +140,28 @@
             if (focusTarget) focusTarget.focus();
         }
 
+        function setPeakLabelSettingsOpen(open) {
+            const dialog = appElement("peak_label_settings_dialog");
+            const button = document.querySelector('[data-command="peak-labels"]');
+            if (!dialog || !button) return;
+
+            if (open && !dialog.classList.contains("windows-peak-label-settings-open")) {
+                closeActiveDialog();
+                dialog.setAttribute("role", "dialog");
+                dialog.setAttribute("aria-modal", "true");
+                dialog.setAttribute("aria-labelledby", "peak_label_settings_dialog_title");
+            }
+
+            dialog.classList.toggle("windows-peak-label-settings-hidden", !open);
+            dialog.classList.toggle("windows-peak-label-settings-open", open);
+            dialog.setAttribute("aria-hidden", String(!open));
+            document.body.classList.toggle("windows-peak-label-settings-open", open);
+            button.setAttribute("aria-expanded", String(open));
+
+            const focusTarget = open ? appElement("button_close_peak_label_settings") : button;
+            if (focusTarget) focusTarget.focus();
+        }
+
         function closeActiveDialog() {
             if (document.body.classList.contains("windows-plot-controls-open")) {
                 setPlotControlsOpen(false);
@@ -171,6 +169,8 @@
                 setPeakEditingOpen(false);
             } else if (document.body.classList.contains("windows-magnifier-settings-open")) {
                 setMagnifierSettingsOpen(false);
+            } else if (document.body.classList.contains("windows-peak-label-settings-open")) {
+                setPeakLabelSettingsOpen(false);
             } else if (document.body.classList.contains("windows-spec-edit-open")) {
                 setSpecEditOpen(false);
             }
@@ -182,9 +182,7 @@
             const button = document.querySelector('[data-command="spec-edit"]');
             if (!dialog || !backdrop) return;
 
-            if (open && document.body.classList.contains("windows-plot-controls-open")) setPlotControlsOpen(false);
-            if (open && document.body.classList.contains("windows-peak-editing-open")) setPeakEditingOpen(false);
-            if (open && document.body.classList.contains("windows-magnifier-settings-open")) setMagnifierSettingsOpen(false);
+            if (open && !dialog.classList.contains("windows-spec-edit-open")) closeActiveDialog();
 
             dialog.classList.toggle("windows-spec-edit-hidden", !open);
             dialog.classList.toggle("windows-spec-edit-open", open);
@@ -636,17 +634,20 @@
                 #plot_control_dialog .windows-plot-controls-header button { padding: 4px 10px; border: 1px solid #cbd5e1; border-radius: 4px; background: #f8fafc; color: #334155; cursor: pointer; }
                 #plot_control_dialog #peak_display_controls { margin-top: 10px; padding-top: 10px; border-top: 1px solid #e2e8f0; }
                 #plot_control_dialog #plot_1d_view_controls { margin-top: 10px; padding-top: 10px; border-top: 1px solid #e2e8f0; }
-                #plot_control_dialog #peak_label_size, #plot_control_dialog #min_distance, #plot_control_dialog #max_distance, #plot_control_dialog #repulsive_force { width: 76px !important; }
                 #peak_editing_dialog.windows-peak-editing-hidden { display: none !important; }
                 #peak_editing_dialog.windows-peak-editing-open { position: fixed !important; top: 50% !important; left: 50% !important; right: auto !important; bottom: auto !important; transform: translate(-50%, -50%) !important; display: block !important; width: min(460px, calc(100vw - 32px)) !important; max-height: calc(100vh - 48px) !important; min-height: 0 !important; margin: 0 !important; padding: 14px !important; overflow: auto !important; border: 1px solid #94a3b8 !important; border-radius: 7px !important; background: #fff !important; box-shadow: 0 16px 48px rgba(15,23,42,.28) !important; z-index: 10002 !important; }
                 #peak_editing_dialog .windows-peak-editing-header { display: flex !important; align-items: center; justify-content: space-between; position: sticky; top: -14px; margin: -14px -14px 12px; padding: 10px 14px; border-bottom: 1px solid #cbd5e1; background: #fff; z-index: 1; }
                 #peak_editing_dialog .windows-peak-editing-header button { padding: 4px 10px; border: 1px solid #cbd5e1; border-radius: 4px; background: #f8fafc; color: #334155; cursor: pointer; }
                 #peak_editing_controls { display: flex; flex-direction: column; gap: 12px; padding: 4px; }
                 .windows-peak-editing-option { display: flex; align-items: center; gap: 8px; }
-                #magnifier_settings_dialog.windows-magnifier-settings-hidden { display: none !important; }
-                #magnifier_settings_dialog.windows-magnifier-settings-open { position: fixed !important; top: 50% !important; left: 50% !important; right: auto !important; bottom: auto !important; transform: translate(-50%, -50%) !important; display: block !important; width: min(380px, calc(100vw - 32px)) !important; max-height: calc(100vh - 48px) !important; min-height: 0 !important; margin: 0 !important; padding: 14px !important; overflow: auto !important; border: 1px solid #94a3b8 !important; border-radius: 7px !important; background: #fff !important; box-shadow: 0 16px 48px rgba(15,23,42,.28) !important; z-index: 10002 !important; }
-                #magnifier_settings_dialog .windows-magnifier-settings-header { display: flex !important; align-items: center; justify-content: space-between; position: sticky; top: -14px; margin: -14px -14px 12px; padding: 10px 14px; border-bottom: 1px solid #cbd5e1; background: #fff; z-index: 1; }
-                #magnifier_settings_dialog .windows-magnifier-settings-header button { padding: 4px 10px; border: 1px solid #cbd5e1; border-radius: 4px; background: #f8fafc; color: #334155; cursor: pointer; }
+                #magnifier_settings_dialog.windows-magnifier-settings-hidden, #peak_label_settings_dialog.windows-peak-label-settings-hidden { display: none !important; }
+                #magnifier_settings_dialog.windows-magnifier-settings-open, #peak_label_settings_dialog.windows-peak-label-settings-open { position: fixed !important; top: 50% !important; left: 50% !important; right: auto !important; bottom: auto !important; transform: translate(-50%, -50%) !important; display: block !important; width: min(380px, calc(100vw - 32px)) !important; max-height: calc(100vh - 48px) !important; min-height: 0 !important; margin: 0 !important; padding: 14px !important; overflow: auto !important; border: 1px solid #94a3b8 !important; border-radius: 7px !important; background: #fff !important; box-shadow: 0 16px 48px rgba(15,23,42,.28) !important; z-index: 10002 !important; }
+                :is(.windows-magnifier-settings-header, .windows-peak-label-settings-header) { display: flex !important; align-items: center; justify-content: space-between; position: sticky; top: -14px; margin: -14px -14px 12px; padding: 10px 14px; border-bottom: 1px solid #cbd5e1; background: #fff; z-index: 1; }
+                :is(.windows-magnifier-settings-header, .windows-peak-label-settings-header) button { padding: 4px 10px; border: 1px solid #cbd5e1; border-radius: 4px; background: #f8fafc; color: #334155; cursor: pointer; }
+                #peak_label_settings_dialog .peak-label-visibility { display: none; }
+                #peak_label_settings_dialog .peak-label-settings { display: grid; grid-template-columns: minmax(0, 1fr) 96px; align-items: center; gap: 8px 12px; }
+                #peak_label_settings_dialog .peak-label-settings :is(input[type="number"], select) { min-width: 0; width: 100%; }
+                #peak_label_settings_dialog .peak-label-settings input[type="checkbox"] { justify-self: start; }
                 #magnifier_settings_dialog fieldset { margin: 0; border: 0; padding: 4px; }
                 #magnifier_settings_dialog label[for="enable_magnifying_glass"], #magnifier_settings_dialog #enable_magnifying_glass { display: none !important; }
                 #magnifier_settings_dialog label[for="magnifying_glass_size"], #magnifier_settings_dialog label[for="magnifying_glass_ratio"] { display: inline-block; min-width: 72px; }
@@ -658,7 +659,7 @@
                 #spec_edit_controls { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
                 #cross_section_x, #cross_section_y { box-sizing: content-box !important; }
                 #plot_control_backdrop { display: none; position: fixed; inset: 0; background: rgba(15,23,42,.38); z-index: 10001; }
-                body.windows-plot-controls-open #plot_control_backdrop, body.windows-peak-editing-open #plot_control_backdrop, body.windows-magnifier-settings-open #plot_control_backdrop, body.windows-spec-edit-open #plot_control_backdrop { display: block; }
+                body:is(.windows-plot-controls-open, .windows-peak-editing-open, .windows-magnifier-settings-open, .windows-peak-label-settings-open, .windows-spec-edit-open) #plot_control_backdrop { display: block; }
                 #button_reset_zoom, #button_zoom_back, #button_zoom_out { display: none !important; }
                 #load_and_save { position: absolute !important; top: 24px !important; left: 50% !important; transform: translateX(-50%) !important; width: 440px !important; min-height: 0 !important; margin: 0 !important; padding: 16px !important; z-index: 9999 !important; background: #fff !important; border: 1px solid #cbd5e1 !important; border-radius: 7px !important; box-shadow: 0 12px 32px rgba(15,23,42,.22) !important; }
                 #peak_area.windows-peak-visible { display: block !important; }
@@ -763,6 +764,12 @@
             }
             const peakDisplayControls = appElement("peak_display_controls");
             if (plotControls && peakDisplayControls) moveElementForWindowsUi(peakDisplayControls, plotControls);
+            const peakLabelSettings = appElement("peak_label_settings_dialog");
+            if (peakLabelSettings) {
+                peakLabelSettings.classList.add("windows-peak-label-settings-hidden");
+                peakLabelSettings.setAttribute("aria-hidden", "true");
+                moveElementForWindowsUi(peakLabelSettings);
+            }
             const plot1dViewControls = appElement("plot_1d_view_controls");
             if (plotControls && plot1dViewControls) moveElementForWindowsUi(plot1dViewControls, plotControls);
             const peakEditingDialog = appElement("peak_editing_dialog");
@@ -802,6 +809,8 @@
             if (closePeakEditing) closePeakEditing.addEventListener("click", () => setPeakEditingOpen(false));
             const closeMagnifierSettings = appElement("button_close_magnifier_settings");
             if (closeMagnifierSettings) closeMagnifierSettings.addEventListener("click", () => setMagnifierSettingsOpen(false));
+            const closePeakLabelSettings = appElement("button_close_peak_label_settings");
+            if (closePeakLabelSettings) closePeakLabelSettings.addEventListener("click", () => setPeakLabelSettingsOpen(false));
             const closeSpecEdit = appElement("button_close_spec_edit");
             if (closeSpecEdit) closeSpecEdit.addEventListener("click", () => setSpecEditOpen(false));
             documentRef.addEventListener("keydown", event => {
@@ -845,15 +854,17 @@
                 });
             }
 
-            const magnifierToggle = appElement("enable_magnifying_glass");
-            const magnifierButton = document.querySelector('[data-command="magnifier-toggle"]');
-            if (magnifierToggle && magnifierButton) {
-                const syncMagnifierButton = () => {
-                    magnifierButton.setAttribute("aria-pressed", String(magnifierToggle.checked));
-                };
-                magnifierToggle.addEventListener("change", syncMagnifierButton);
-                syncMagnifierButton();
-            }
+            syncRibbonCheckbox("magnifier-toggle", "enable_magnifying_glass");
+            syncRibbonCheckbox("peak-labels", "show_peak_label");
+        }
+
+        function syncRibbonCheckbox(command, inputId) {
+            const input = appElement(inputId);
+            const button = document.querySelector(`[data-command="${command}"]`);
+            if (!input || !button) return;
+            const sync = () => button.setAttribute("aria-pressed", String(input.checked));
+            input.addEventListener("change", sync);
+            sync();
         }
 
         function runCommand(command) {
@@ -884,6 +895,9 @@
                     break;
                 case "magnifier-toggle":
                     if (window.main_plot) clickAppElement("enable_magnifying_glass");
+                    break;
+                case "peak-labels":
+                    clickAppElement("show_peak_label");
                     break;
                 case "fid":
                     toggleSection("fid_file_area", "button_minimize_fid_area");
@@ -922,6 +936,7 @@
             const plot1dViewControls = appElement("plot_1d_view_controls");
             moveElementForWindowsUi(plotControls);
             moveElementForWindowsUi(peakDisplayControls, plotControls);
+            moveElementForWindowsUi(appElement("peak_label_settings_dialog"));
             moveElementForWindowsUi(plot1dViewControls, plotControls);
             moveElementForWindowsUi(appElement("peak_editing_dialog"));
             moveElementForWindowsUi(appElement("magnifier_settings_dialog"));
@@ -1013,7 +1028,7 @@
                 root.classList.add("legacy-ui-mode");
                 if (windowsThemeElement) windowsThemeElement.disabled = true;
                 restoreWindowsUiElements();
-                ["plot_control_dialog", "peak_editing_dialog", "magnifier_settings_dialog", "spec_edit_dialog"].forEach(id => {
+                ["plot_control_dialog", "peak_editing_dialog", "magnifier_settings_dialog", "peak_label_settings_dialog", "spec_edit_dialog"].forEach(id => {
                     const dialog = appElement(id);
                     if (!dialog) return;
                     dialog.removeAttribute("role");
@@ -1047,35 +1062,46 @@
             return true;
         }
 
-        window.colmarSwitchUiMode = switchUi;
-        styleEmbeddedApp();
-        const magnifierButton = document.querySelector('[data-command="magnifier-toggle"]');
-        if (magnifierButton) {
+        function bindRibbonSettings(command, openSettings) {
+            const button = document.querySelector(`[data-command="${command}"]`);
+            if (!button) return;
+
             let longPressTimer;
             let longPressTriggered = false;
-            magnifierButton.addEventListener("pointerdown", event => {
-                if (event.button !== 0) return;
+            button.addEventListener("pointerdown", event => {
+                if (!event.isPrimary || event.button !== 0) return;
                 window.clearTimeout(longPressTimer);
                 longPressTriggered = false;
                 longPressTimer = window.setTimeout(() => {
+                    if (!windowsUiActive) return;
                     longPressTriggered = true;
-                    setMagnifierSettingsOpen(true);
+                    openSettings();
                 }, 600);
             });
             const clearLongPressTimer = () => window.clearTimeout(longPressTimer);
-            magnifierButton.addEventListener("pointerup", clearLongPressTimer);
-            magnifierButton.addEventListener("pointerleave", clearLongPressTimer);
-            magnifierButton.addEventListener("pointercancel", () => {
+            button.addEventListener("pointerup", clearLongPressTimer);
+            button.addEventListener("pointerleave", clearLongPressTimer);
+            button.addEventListener("pointercancel", () => {
                 clearLongPressTimer();
                 longPressTriggered = false;
             });
-            magnifierButton.addEventListener("contextmenu", event => event.preventDefault());
-            magnifierButton.addEventListener("click", event => {
-                if (!longPressTriggered) return;
+            button.addEventListener("contextmenu", event => event.preventDefault());
+            button.addEventListener("click", event => {
+                if (!longPressTriggered || event.detail === 0) return;
                 longPressTriggered = false;
                 event.stopImmediatePropagation();
             });
+            button.addEventListener("keydown", event => {
+                if (event.key !== "ArrowDown") return;
+                event.preventDefault();
+                openSettings();
+            });
         }
+
+        window.colmarSwitchUiMode = switchUi;
+        styleEmbeddedApp();
+        bindRibbonSettings("magnifier-toggle", () => setMagnifierSettingsOpen(true));
+        bindRibbonSettings("peak-labels", () => setPeakLabelSettingsOpen(true));
         document.querySelectorAll("[data-command]").forEach(button => {
             button.addEventListener("click", () => runCommand(button.dataset.command));
         });

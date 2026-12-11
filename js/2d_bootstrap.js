@@ -10,7 +10,7 @@
         "js/m3.js",
         "js/shared/myplot_webgl_2d.js?v=20261027_1",
         "js/myplot/cross_section_plot.js",
-        "js/shared/myplot_2d.js?v=20261211_3",
+        "js/shared/myplot_2d.js?v=20261211_4",
         "js/shared/nmr_pipeline_2d.js?v=20261027_1",
         "js/myplot/myplot_fitting.js",
         "js/peak_profile.js?v=20260928_6",
@@ -29,7 +29,7 @@
         "js/tooltips.js?v=20261211_3",
         "js/wasm_runner.js?v=20261127_2",
         "js/2d_common.js?v=20261127_6",
-        "js/2d.js?v=20261211_3"
+        "js/2d.js?v=20261211_5"
     ];
 
     function loadScript(url) {
@@ -44,7 +44,7 @@
 
     async function start() {
         if (!root) throw new Error("Missing app view mount point.");
-        const response = await fetch("2d_app_view.html?v=20261211_4");
+        const response = await fetch("2d_app_view.html?v=20261211_6");
         if (!response.ok) throw new Error(`Failed to load app view (${response.status}).`);
         root.innerHTML = await response.text();
 
@@ -57,7 +57,7 @@
             }
             document.dispatchEvent(new Event("DOMContentLoaded", { bubbles: true }));
             if (controller === "windows") {
-                await loadScript("js/2d_windows_ui.js?v=20261211_1");
+                await loadScript("js/2d_windows_ui.js?v=20261211_3");
             }
         } finally {
             if (jquery && typeof jquery.holdReady === "function") jquery.holdReady(false);

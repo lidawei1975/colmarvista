@@ -146,6 +146,7 @@ function plotit(input) {
     this.new_peaks = []; //a deep copy of peaks from one spectrum, 
     this.visible_peaks = []; //visible peaks in the current plot, used for peak labels
     this.$peaks_text_svg = null; //svg element for peak labels
+    this.refreshFilteredPeakLabels = null;
     this.peak_fontsize = 24; //default font size is 24 for peak labels
 
     /**
@@ -2077,21 +2078,33 @@ plotit.prototype.add_peaks = function (spectrum, flag, properties, peak_color_fl
     this.draw_peaks();
 };
 
+function has_peak_assignment(peak) {
+    const assignment = typeof peak.ASS === "string" ? peak.ASS.trim() : "";
+    return assignment.length > 0 && !/^peak\d*$/i.test(assignment);
+}
+
 /**
  * Update the plot's copies of the ASS column after editing or transferring assignments.
  * @param {Map<number, string>} assignmentsByIndex - Updated assignments keyed by peak INDEX.
  */
 plotit.prototype.update_peak_assignments = function (assignmentsByIndex) {
     let self = this;
+    let assignmentStatusChanged = false;
     for (const peaks of [self.new_peaks, self.visible_peaks]) {
         for (const peak of peaks) {
             const index = Number(peak.INDEX);
             if (assignmentsByIndex.has(index)) {
+                const wasAssigned = has_peak_assignment(peak);
                 peak.ASS = assignmentsByIndex.get(index);
+                assignmentStatusChanged ||= wasAssigned !== has_peak_assignment(peak);
             }
         }
     }
     self.redraw_peaks();
+    if (assignmentStatusChanged && self.refreshFilteredPeakLabels) {
+        self.refreshFilteredPeakLabels();
+        return;
+    }
 
     /**
      * Update text on the plot
@@ -2133,11 +2146,15 @@ plotit.prototype.update_peak_assignments = function (assignmentsByIndex) {
  * Add peak labels to the plot. Only show the labels for the peaks that are visible
  * That is, this function need to be called after any zoom, pan, resize or contour level change to be valid
  */
-plotit.prototype.update_peak_labels = function (flag, min_dis, max_dis, repulsive_force, peak_fontsize, color, label) {
+plotit.prototype.update_peak_labels = function (flag, min_dis, max_dis, repulsive_force, peak_fontsize, color, label, skipUnassigned = true) {
     let self = this;
+    const filterUnassigned = label === "ASS" && skipUnassigned;
 
     self.peak_fontsize = peak_fontsize;
     self.text_label = label;
+    self.refreshFilteredPeakLabels = flag && filterUnassigned
+        ? () => self.update_peak_labels(true, min_dis, max_dis, repulsive_force, peak_fontsize, color, label, skipUnassigned)
+        : null;
 
     /**
      * In case of new simulation, stop the old one
@@ -2295,7 +2312,8 @@ plotit.prototype.update_peak_labels = function (flag, min_dis, max_dis, repulsiv
             && d.X_PPM >= self.xscale[1]
             && d.Y_PPM <= self.yscale[0]
             && d.Y_PPM >= self.yscale[1]
-            && (typeof d.HEIGHT === "undefined" || d.HEIGHT > self.peak_level || d.HEIGHT < self.peak_level_negative);
+            && (typeof d.HEIGHT === "undefined" || d.HEIGHT > self.peak_level || d.HEIGHT < self.peak_level_negative)
+            && (!filterUnassigned || has_peak_assignment(d));
     });
 
     /**
@@ -3179,10 +3197,7 @@ plotit.prototype.allow_right_click = function (flag) {
 plotit.prototype.redraw_peaks = function () {
     let self = this;
     const vis = self.$vis || self.vis;
-    const solidColor = d => {
-        const assignment = typeof d.ASS === "string" ? d.ASS.trim() : "";
-        return assignment && !/^peak\d*$/i.test(assignment) ? self.assigned_peak_color : self.peak_color;
-    };
+    const solidColor = d => has_peak_assignment(d) ? self.assigned_peak_color : self.peak_color;
     vis.selectAll('.peak')
         .attr('r', self.peak_size)
         .attr('stroke', function (d) {

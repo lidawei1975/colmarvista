@@ -851,28 +851,17 @@ $(document).ready(function () {
 
     });
 
-    /**
-     * Event listener for checkbox "show_peak_label"
-     */
-    document.getElementById("show_peak_label").addEventListener('change', function () {
-        if (main_plot === null) {
-            return;
-        }
-
-        let min_dis = parseFloat(document.getElementById("min_distance").value);
-        let max_dis = parseFloat(document.getElementById("max_distance").value);
-        let repulsive_force = parseFloat(document.getElementById("repulsive_force").value);
-        let font_size = parseFloat(document.getElementById("peak_label_size").value);
-        let color = document.getElementById("peak_color").value;
-        let labels = document.getElementById("labels").value;
-
-        if (this.checked) {
-            main_plot.update_peak_labels(true, min_dis, max_dis, repulsive_force, font_size, color, labels);
-        }
-        else {
-            main_plot.update_peak_labels(false, min_dis, max_dis, repulsive_force, font_size, color, labels);
-        }
+    document.getElementById("show_peak_label").addEventListener("change", update_peak_labels_from_controls);
+    const peakLabelField = document.getElementById("labels");
+    const skipUnassignedPeakLabels = document.getElementById("skip_unassigned_peak_labels");
+    peakLabelField.addEventListener("change", () => {
+        skipUnassignedPeakLabels.disabled = peakLabelField.value !== "ASS";
     });
+    for (const id of ["labels", "skip_unassigned_peak_labels", "min_distance", "max_distance", "repulsive_force", "peak_label_size"]) {
+        document.getElementById(id).addEventListener("change", () => {
+            if (document.getElementById("show_peak_label").checked) update_peak_labels_from_controls();
+        });
+    }
 
     /**
      * These 3 checkbox can only be triggered when the checkboxes are enabled
@@ -6202,6 +6191,7 @@ function show_hide_peaks(index, flag, b_show) {
     /**
      * There is no need to redraw the contour plot
      */
+    if (document.getElementById("show_peak_label").checked) update_peak_labels_from_controls();
 }
 
 /**
@@ -7050,6 +7040,24 @@ function download_log() {
 }
 
 
+function update_peak_labels_from_controls() {
+    if (!main_plot) return;
+    const numberValue = id => {
+        const input = document.getElementById(id);
+        return Number.isFinite(input.valueAsNumber) ? input.valueAsNumber : Number(input.defaultValue);
+    };
+    main_plot.update_peak_labels(
+        document.getElementById("show_peak_label").checked && current_spectrum_index_of_peaks !== -1,
+        numberValue("min_distance"),
+        numberValue("max_distance"),
+        numberValue("repulsive_force"),
+        numberValue("peak_label_size"),
+        document.getElementById("peak_color").value,
+        document.getElementById("labels").value,
+        document.getElementById("skip_unassigned_peak_labels").checked
+    );
+}
+
 function update_label_select(labels) {
     /**
      * Remove all except 1st 
@@ -7067,6 +7075,7 @@ function update_label_select(labels) {
         option.text = labels[i];
         selectElement.add(option);
     }
+    document.getElementById("skip_unassigned_peak_labels").disabled = selectElement.value !== "ASS";
 }
 
 function update_colormap_select() {

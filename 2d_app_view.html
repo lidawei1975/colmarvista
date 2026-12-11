@@ -444,20 +444,32 @@
                                     <label for="assigned_peak_color">Assigned peak color</label>
                                     <input type="color" id="assigned_peak_color" value="#0000ff">
                                 </span>
-                                <br>
-                                <input type="checkbox" id="show_peak_label">
-                                <label for="show_peak_label"> Show peak label</label>
-                                <select name="labels" id="labels">
-                                    <option value="ASS">ASS</option>
-                                </select>
-                                <label for="peak_label_size">Size: </label>
-                                <input type="number" id="peak_label_size" value="24">
-                                <label for="min_distance">Min peak-label distance: </label>
-                                <input type="number" id="min_distance" value="40">
-                                <label for="max_distance">Max: </label>
-                                <input type="number" id="max_distance" value="80">
-                                <label for="repulsive_force">Repulsive</label>
-                                <input type="number" id="repulsive_force" value="100">
+                            <div id="peak_label_settings_dialog">
+                                <div class="windows-peak-label-settings-header" style="display: none;">
+                                    <strong id="peak_label_settings_dialog_title">Peak label settings</strong>
+                                    <button type="button" id="button_close_peak_label_settings" aria-label="Close peak label settings">Close</button>
+                                </div>
+                                <span class="peak-label-visibility">
+                                    <input type="checkbox" id="show_peak_label">
+                                    <label for="show_peak_label">Show peak label</label>
+                                </span>
+                                <div class="peak-label-settings">
+                                    <label for="labels">Label field</label>
+                                    <select name="labels" id="labels">
+                                        <option value="ASS">ASS</option>
+                                    </select>
+                                    <label for="skip_unassigned_peak_labels">Skip unassigned peaks</label>
+                                    <input type="checkbox" id="skip_unassigned_peak_labels" checked>
+                                    <label for="peak_label_size">Size</label>
+                                    <input type="number" id="peak_label_size" value="24">
+                                    <label for="min_distance">Min peak-label distance</label>
+                                    <input type="number" id="min_distance" value="40">
+                                    <label for="max_distance">Max peak-label distance</label>
+                                    <input type="number" id="max_distance" value="80">
+                                    <label for="repulsive_force">Repulsive force</label>
+                                    <input type="number" id="repulsive_force" value="100">
+                                </div>
+                            </div>
                         </div>
                             <br>
 

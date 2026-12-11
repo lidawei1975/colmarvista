@@ -112,7 +112,7 @@
         .ribbon-command[data-command="spec-edit"] { min-width: 52px; }
         .ribbon-command[data-command="spec-edit"] > span:last-child { max-width: 48px; white-space: normal; text-align: center; line-height: 1; }
         .ribbon-command[data-command="magnifier-toggle"][aria-pressed="true"] { background: var(--accent-soft); border-color: #b7d4ee; color: #075b9e; }
-        .ribbon-command[data-command="peaks"][aria-pressed="true"] { background: var(--accent-soft); border-color: #b7d4ee; color: #075b9e; }
+        .ribbon-command:is([data-command="peaks"], [data-command="peak-labels"])[aria-pressed="true"] { background: var(--accent-soft); border-color: #b7d4ee; color: #075b9e; }
         .command-image { width: 18px; height: 18px; object-fit: contain; }
 
         #workspace {
@@ -241,6 +241,9 @@
                 <button class="ribbon-command" type="button" data-command="peaks" aria-pressed="false" title="Show the peak table">
                     <span class="command-icon">[P]</span><span>Peak table</span>
                 </button>
+                <button class="ribbon-command" type="button" data-command="peak-labels" aria-controls="peak_label_settings_dialog" aria-haspopup="dialog" aria-expanded="false" aria-pressed="false" aria-keyshortcuts="ArrowDown" title="Toggle peak labels. Press and hold or press Down Arrow for settings.">
+                    <span class="command-icon" aria-hidden="true">[L]</span><span>Peak labels</span>
+                </button>
                 <button class="ribbon-command" type="button" data-command="peak-editing" aria-controls="peak_editing_dialog" aria-expanded="false" title="Show or hide peak editing options">
                     <span class="command-icon">[E]</span><span>Peak editing</span>
                 </button>
@@ -261,6 +264,6 @@
         <span class="status-right"><span>Native processing controls</span><span>Windows UI</span></span>
     </footer>
 
-    <script src="js/2d_bootstrap.js?v=20261211_7" data-controller="windows"></script>
+    <script src="js/2d_bootstrap.js?v=20261211_9" data-controller="windows"></script>
 </body>
 </html>
