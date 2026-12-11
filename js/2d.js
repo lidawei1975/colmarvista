@@ -3958,10 +3958,15 @@ function init_plot(input) {
 
 
     /**
-     * Event listener for peak_color, peak_size and peak_thickness
+     * Event listeners for peak marker colors, size and thickness
      */
     document.getElementById("peak_color").addEventListener('change', function () {
         main_plot.peak_color = this.value;
+        main_plot.redraw_peaks();
+    });
+
+    document.getElementById("assigned_peak_color").addEventListener('change', function () {
+        main_plot.assigned_peak_color = this.value;
         main_plot.redraw_peaks();
     });
 
@@ -10568,7 +10573,7 @@ function table_click_handler(event) {
                      * Because main_plot.new_peaks is a copy of peaks_object
                      */
                     if (main_plot !== null) {
-                        main_plot.update_peak_ass_property(peak_index, newText);
+                        main_plot.update_peak_assignments(new Map([[peak_index, newText]]));
                     }
                 }
             }
@@ -11215,8 +11220,9 @@ function parse_assignment_text(content, target_peaks) {
 /**
  * Transfer assignments from assignment file text to the current peak list using the Hungarian algorithm
  * @param {string} content - Raw text content of assignment file
+ * @param {boolean} estimateShift - Estimate both global offsets before matching a newly loaded file.
  */
-function transfer_assignments_from_text(content) {
+function transfer_assignments_from_text(content, estimateShift = false) {
     let statusEl = document.getElementById("assignment_transfer_status");
 
     // Step 1: Identify target peak object
@@ -11292,8 +11298,8 @@ function transfer_assignments_from_text(content) {
 
     const R = assignments.length;
     const C = target_obj.columns[0].length;
-    const N = Math.max(R, C);
-    const matrix = new Int32Array(N * N);
+    const peak_x = target_obj.columns[x_col_idx];
+    const peak_y = target_obj.columns[y_col_idx];
 
     const cutoff_h_input = document.getElementById("assignment_cutoff_h");
     const cutoff_hetero_input = document.getElementById("assignment_cutoff_hetero");
@@ -11304,20 +11310,37 @@ function transfer_assignments_from_text(content) {
 
     const shift_h_input = document.getElementById("assignment_shift_h");
     const shift_hetero_input = document.getElementById("assignment_shift_hetero");
-    const SHIFT_X = (shift_h_input && !isNaN(parseFloat(shift_h_input.value)))
-        ? parseFloat(shift_h_input.value) : 0.0; // 1H global shift (ppm)
-    const SHIFT_Y = (shift_hetero_input && !isNaN(parseFloat(shift_hetero_input.value)))
-        ? parseFloat(shift_hetero_input.value) : 0.0; // Hetero global shift (ppm)
+    let SHIFT_X = parseFloat(shift_h_input?.value) || 0;
+    let SHIFT_Y = parseFloat(shift_hetero_input?.value) || 0;
+    let calibrationInfo = '';
+    if (estimateShift) {
+        const targetPeaks = Array.from(peak_x, (x, i) => ({ h_ppm: x, n_ppm: peak_y[i] }))
+            .filter(p => Number.isFinite(p.h_ppm) && Number.isFinite(p.n_ppm));
+        const referencePeaks = assignments.filter(p => Number.isFinite(p.x) && Number.isFinite(p.y))
+            .map(p => ({ h_ppm: p.x, n_ppm: p.y }));
+        const estimate = window.AssignCalibration.computeHNCalibration(targetPeaks, referencePeaks, {
+            skipClustering: true,
+            useHungarian: false
+        });
+        const minSupport = Math.max(2, Math.ceil(Math.min(targetPeaks.length, referencePeaks.length) * 0.2));
+        const hasEstimate = estimate.success && estimate.matchedCount >= minSupport
+            && estimate.rmsdH <= 0.025 && estimate.rmsdN <= 0.20;
+        SHIFT_X = hasEstimate ? Number(estimate.deltaH.toFixed(3)) : 0;
+        SHIFT_Y = hasEstimate ? Number(estimate.deltaN.toFixed(3)) : 0;
+        if (shift_h_input) shift_h_input.value = SHIFT_X.toFixed(3);
+        if (shift_hetero_input) shift_hetero_input.value = SHIFT_Y.toFixed(3);
+        calibrationInfo = hasEstimate ? ' Global shifts estimated from the peak lists.'
+            : ' Global shifts could not be estimated reliably. Used 0 ppm for both axes.';
+    }
 
     const ass_calib_x = assignments.map(a => a.x + SHIFT_X);
     const ass_calib_y = assignments.map(a => a.y + SHIFT_Y);
 
+    const N = Math.max(R, C);
+    const matrix = new Int32Array(N * N);
     const COST_SCALE = 10000;
     const COST_DUMMY = 100000;
     const COST_FAR = 200000;
-
-    const peak_x = target_obj.columns[x_col_idx];
-    const peak_y = target_obj.columns[y_col_idx];
 
     for (let i = 0; i < N; i++) {
         for (let j = 0; j < N; j++) {
@@ -11375,15 +11398,11 @@ function transfer_assignments_from_text(content) {
         ass_idx = insert_pos;
     }
 
-    const clear_unmatched = document.getElementById("clear_unmatched_assignments") && document.getElementById("clear_unmatched_assignments").checked;
+    const peakLabels = target_obj.columns[ass_idx];
 
     for (let j = 0; j < C; j++) {
-        if (matched_peaks_map[j] !== undefined) {
-            let ass_i = matched_peaks_map[j];
-            target_obj.columns[ass_idx][j] = assignments[ass_i].label;
-        } else if (clear_unmatched) {
-            target_obj.columns[ass_idx][j] = '';
-        }
+        const assignmentIndex = matched_peaks_map[j];
+        peakLabels[j] = assignmentIndex === undefined ? 'peak' : assignments[assignmentIndex].label;
     }
 
     // Step 8: Update display
@@ -11393,8 +11412,9 @@ function transfer_assignments_from_text(content) {
         show_hide_peaks(-2, 'fitted', true);
     } else {
         show_peak_table();
-        if (main_plot && typeof main_plot.redraw_peaks === 'function') {
-            main_plot.redraw_peaks();
+        if (main_plot && target_obj === get_current_peak_object()) {
+            const indexes = target_obj.get_column_by_header('INDEX');
+            main_plot.update_peak_assignments(new Map(indexes.map((index, row) => [Number(index), peakLabels[row]])));
         }
     }
 
@@ -11427,7 +11447,7 @@ function transfer_assignments_from_text(content) {
     let shiftInfo = (SHIFT_X !== 0 || SHIFT_Y !== 0)
         ? ` [shift: Δ1H=${SHIFT_X >= 0 ? '+' : ''}${SHIFT_X} ppm, Δhetero=${SHIFT_Y >= 0 ? '+' : ''}${SHIFT_Y} ppm]`
         : '';
-    let summaryMsg = `✓ Transferred ${matched_count} assignments${fileInfo} to ${target_name}${shiftInfo} [cutoffs: 1H ≤ ${CUTOFF_X} ppm, hetero ≤ ${CUTOFF_Y} ppm] (${unassigned_peaks} peaks unassigned, ${unmatched_file} file entries outside cutoff/unmatched).`;
+    let summaryMsg = `✓ Transferred ${matched_count} assignments${fileInfo} to ${target_name}${shiftInfo} [cutoffs: 1H ≤ ${CUTOFF_X} ppm, hetero ≤ ${CUTOFF_Y} ppm] (${unassigned_peaks} peaks unassigned, ${unmatched_file} file entries outside cutoff/unmatched).${calibrationInfo}`;
     console.log('[Assignment Transfer]', summaryMsg);
 
     if (statusEl) {
@@ -11480,7 +11500,7 @@ function load_assignment_file(inputElement) {
         last_loaded_assignment_filename = file.name;
         const retryBtn = document.getElementById("button_retry_assignment");
         if (retryBtn) retryBtn.disabled = false;
-        transfer_assignments_from_text(last_loaded_assignment_text);
+        transfer_assignments_from_text(last_loaded_assignment_text, true);
         inputElement.value = ''; // Allow re-uploading the same file
     };
     reader.onerror = function (err) {

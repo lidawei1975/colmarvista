@@ -136,6 +136,7 @@ function plotit(input) {
     this.allow_brush_to_remove = false; //default is false
 
     this.peak_color = "#FF0000"; //default color is red
+    this.assigned_peak_color = "#0000FF";
     this.peak_color_scale = d3.scaleSequential(d3.interpolateRdBu); //default color scale is Red-Blue. 
     this.peak_color_flag = 'SOLID'; //default is solid, can be a color-map, depending on some peak properties
     this.peak_size = 4;
@@ -2077,31 +2078,20 @@ plotit.prototype.add_peaks = function (spectrum, flag, properties, peak_color_fl
 };
 
 /**
- * This function is called when the user changed ASS column of the shown peak object to update this.new_peaks
- * @param {int} index: index of the peak
- * @param {string} assignment: new assignment
- * @returns 
+ * Update the plot's copies of the ASS column after editing or transferring assignments.
+ * @param {Map<number, string>} assignmentsByIndex - Updated assignments keyed by peak INDEX.
  */
-plotit.prototype.update_peak_ass_property = function (index, assignment) {
+plotit.prototype.update_peak_assignments = function (assignmentsByIndex) {
     let self = this;
-    for (let i = 0; i < self.new_peaks.length; i++) {
-        const obj = self.new_peaks[i];
-
-        if (obj && obj['INDEX'] == index) {
-            obj['ASS'] = assignment;
+    for (const peaks of [self.new_peaks, self.visible_peaks]) {
+        for (const peak of peaks) {
+            const index = Number(peak.INDEX);
+            if (assignmentsByIndex.has(index)) {
+                peak.ASS = assignmentsByIndex.get(index);
+            }
         }
     }
-
-    /**
-     * Need to update this.visible_peaks as well, which is a deep copy of sub array of this.new_peaks
-     * note: it is possible this.visible_peaks does NOT include index
-     */
-    for (let i = 0; i < self.visible_peaks.length; i++) {
-        const obj = self.visible_peaks[i];
-        if (obj && obj['INDEX'] == index) {
-            obj['ASS'] = assignment;
-        }
-    }
+    self.redraw_peaks();
 
     /**
      * Update text on the plot
@@ -2603,18 +2593,8 @@ plotit.prototype.draw_peaks = function () {
                 .attr('class', 'peak')
                 .attr('cx', function (d) { return self.xRange(d.X_PPM); })
                 .attr('cy', function (d) { return self.yRange(d.Y_PPM); })
-                .attr('visibility', function (d) {
-                    if (typeof d.HEIGHT === "undefined" || d.HEIGHT > self.peak_level || d.HEIGHT < self.peak_level_negative) {
-                        return "visible";
-                    } else {
-                        return "hidden";
-                    }
-                })
-                .attr("clip-path", "url(#" + (self.clipId || "clip") + ")")
-                .attr('r', self.peak_size)
-                .attr('stroke', function () { return self.peak_color; })
-                .attr('fill', function () { return (self.filled_peaks === true) ? self.peak_color : 'none'; })
-                .attr('stroke-width', self.peak_thickness);
+                .attr("clip-path", "url(#" + (self.clipId || "clip") + ")");
+            self.redraw_peaks();
         }
         return;
     }
@@ -2723,7 +2703,7 @@ plotit.prototype.draw_extra_peaks = function () {
 };
 
 /**
- * Display assignment transfer preview overlay (diamonds for incoming assignments, arrows to matched peaks)
+ * Display the assignment transfer preview with diamonds, match arrows, and unmatched labels.
  * @param {Array<{label: string, x: number, y: number, matched: boolean, peak_x?: number, peak_y?: number}>} items 
  */
 plotit.prototype.show_assignment_overlay = function (items) {
@@ -2862,6 +2842,39 @@ plotit.prototype.draw_assignment_overlay = function () {
                 : `(Unmatched - exceeds cutoff)`;
             return `Assignment: ${d.label}\nIncoming Position: (${d.x.toFixed(3)}, ${d.y.toFixed(3)} ppm)\n${statusStr}`;
         });
+
+    const [left, right] = self.xRange.range();
+    const [bottom, top] = self.yRange.range();
+    const unmatched = this.assignment_overlay_data.filter(d => {
+        if (d.matched) return false;
+        const x = self.xRange(d.x);
+        const y = self.yRange(d.y);
+        return x >= left && x <= right && y >= top && y <= bottom;
+    });
+    const labelGap = 10;
+    const labels = this.$assignment_overlay_group.selectAll('.unmatched-assignment-label')
+        .data(unmatched)
+        .join('text')
+        .attr('class', 'unmatched-assignment-label')
+        .attr('clip-path', 'url(#' + self.clipId + ')')
+        .attr('pointer-events', 'none')
+        .attr('font-size', 12)
+        .attr('font-weight', 'bold')
+        .attr('dominant-baseline', 'middle')
+        .attr('fill', '#9a4700')
+        .attr('stroke', '#fff')
+        .attr('stroke-width', 2)
+        .attr('stroke-linejoin', 'round')
+        .attr('paint-order', 'stroke')
+        .text(d => d.label)
+        .raise();
+
+    const labelWidths = labels.nodes().map(node => node.getComputedTextLength());
+    const fitsOnRight = (d, i) => self.xRange(d.x) + labelGap + labelWidths[i] <= right;
+    labels
+        .attr('text-anchor', (d, i) => fitsOnRight(d, i) ? 'start' : 'end')
+        .attr('x', (d, i) => self.xRange(d.x) + (fitsOnRight(d, i) ? labelGap : -labelGap))
+        .attr('y', d => self.yRange(d.y));
 };
 
 
@@ -3165,11 +3178,16 @@ plotit.prototype.allow_right_click = function (flag) {
  */
 plotit.prototype.redraw_peaks = function () {
     let self = this;
-    self.$vis.selectAll('.peak')
+    const vis = self.$vis || self.vis;
+    const solidColor = d => {
+        const assignment = typeof d.ASS === "string" ? d.ASS.trim() : "";
+        return assignment && !/^peak\d*$/i.test(assignment) ? self.assigned_peak_color : self.peak_color;
+    };
+    vis.selectAll('.peak')
         .attr('r', self.peak_size)
         .attr('stroke', function (d) {
             if (self.peak_color_flag === "SOLID") {
-                return self.peak_color;
+                return solidColor(d);
             }
             else {
                 if (d[self.peak_color_flag] >= self.peak_color_flag_limit[0] && d[self.peak_color_flag] <= self.peak_color_flag_limit[1]) {
@@ -3195,14 +3213,7 @@ plotit.prototype.redraw_peaks = function () {
                 return "hidden";
             }
         })
-        .attr('fill', function () {
-            if (self.filled_peaks === true) {
-                return self.peak_color;
-            }
-            else {
-                return 'none';
-            }
-        })
+        .attr('fill', d => self.filled_peaks ? solidColor(d) : 'none')
         .attr('stroke-width', self.peak_thickness);
 }
 

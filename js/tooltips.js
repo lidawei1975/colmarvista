@@ -38,7 +38,8 @@
         peak_size: "Size of the peak markers (1-20).",
         peak_thickness: "Line thickness of the peak markers (1-10).",
         filled_peaks: "Draw peak markers as filled symbols instead of open outlines.",
-        peak_color: "Color of the peak markers.",
+        peak_color: "Marker color for peaks with blank assignments or placeholder labels such as peak23.",
+        assigned_peak_color: "Marker color for peaks with assignments such as I54.",
         allow_drag_and_drop: "Allow dragging peak markers to move them. Dragging a marker out of the plot area removes the peak. Requires a peak list to be shown.",
 
         /** Peak table, log */
@@ -158,9 +159,8 @@
         assignment_shift_h: "Global offset (ppm) added to the incoming 1H assignments to correct a calibration mismatch.",
         assignment_shift_hetero: "Global offset (ppm) added to the incoming heteronucleus assignments to correct a calibration mismatch.",
         assignment_transfer_file: "Assignment file (.list, .tab or .txt) with Assignment, w1 and w2 columns.",
-        button_load_assignment: "Load an assignment file and transfer its assignments to the current peak list with the Hungarian method.",
-        button_retry_assignment: "Run the assignment transfer again with the current cutoffs and shifts.",
-        clear_unmatched_assignments: "Remove the existing assignment of peaks that were not matched by the transfer.",
+        button_load_assignment: "Load an assignment file, estimate the global shifts, and transfer assignments to the current peak list.",
+        button_retry_assignment: "Rerun with the current cutoffs and shifts. Peaks left unmatched have their labels cleared.",
 
         /** Plot controls */
         plot_font_size: "Font size of the plot labels (12-72).",
@@ -176,7 +176,7 @@
         button_apply_baseline: "Apply the selected baseline correction to the current spectrum.",
         automatic_pc: "Run automatic phase correction on the current spectrum.",
         button_apply_ps: "Apply the phase correction (P0 and P1 from the cross sections) to the whole 2D spectrum. Needs imaginary data to be kept during processing.",
-        peak_colormap: "Property used to color-code the peaks. Solid uses a single color.",
+        peak_colormap: "Property used to color-code peak outlines. Solid uses the assigned and unassigned peak colors.",
         show_peak_label: "Show a label next to each visible peak.",
         labels: "Peak property shown as the peak label.",
         peak_label_size: "Font size of the peak labels.",
@@ -271,8 +271,8 @@
         "Save input": "Save the generated ChemEx input files.",
         "Run Chemex": "Run the ChemEx fit on the generated input.",
         "Download CEST results": "Download the CEST fitting results.",
-        "Load assignment file": "Load an assignment file and transfer its assignments to the current peak list.",
-        "Re-run transfer": "Run the assignment transfer again with the current cutoffs and shifts.",
+        "Load assignment file": "Load an assignment file, estimate the global shifts, and transfer assignments to the current peak list.",
+        "Re-run transfer": "Rerun with the current cutoffs and shifts. Peaks left unmatched have their labels cleared.",
         "Search": "Search the peak table for the text on the left and jump to the first matching peak."
     };
 

@@ -253,6 +253,51 @@
             return button;
         }
 
+        function initializeAssignmentTransferDrag(panel, heading) {
+            let drag;
+
+            heading.addEventListener("pointerdown", event => {
+                if (!windowsUiActive || drag || event.button !== 0 || event.target.closest("button")) return;
+
+                const rect = panel.getBoundingClientRect();
+                heading.setPointerCapture(event.pointerId);
+                drag = {
+                    pointerId: event.pointerId,
+                    offsetX: event.clientX - rect.left,
+                    offsetY: event.clientY - rect.top
+                };
+                event.preventDefault();
+            });
+
+            document.addEventListener("pointermove", event => {
+                if (drag?.pointerId !== event.pointerId || !windowsUiActive || !panel.offsetParent) return;
+
+                const workspace = panel.offsetParent;
+                const bounds = workspace.getBoundingClientRect();
+                const { scrollLeft, scrollTop, clientLeft, clientTop, clientWidth, clientHeight } = workspace;
+                const { width, height } = panel.getBoundingClientRect();
+                const x = event.clientX - bounds.left - clientLeft - drag.offsetX;
+                const y = event.clientY - bounds.top - clientTop - drag.offsetY;
+                const left = scrollLeft + Math.min(Math.max(0, x), Math.max(0, clientWidth - width));
+                const top = scrollTop + Math.min(Math.max(0, y), Math.max(0, clientHeight - height));
+
+                panel.style.setProperty("--windows-assignment-x", `${left + width / 2}px`);
+                panel.style.setProperty("--windows-assignment-y", `${top + height / 2}px`);
+            }, true);
+
+            const stopDrag = event => {
+                if (drag?.pointerId === event.pointerId) drag = undefined;
+            };
+            document.addEventListener("pointerup", stopDrag, true);
+            document.addEventListener("pointercancel", stopDrag, true);
+            heading.addEventListener("lostpointercapture", stopDrag);
+
+            window.addEventListener("resize", () => {
+                panel.style.removeProperty("--windows-assignment-x");
+                panel.style.removeProperty("--windows-assignment-y");
+            });
+        }
+
         function initializeRibbonDialogClosers(documentRef) {
             const sectionPanels = [
                 ["fid_file_area", "fid", "FID processing"],
@@ -270,6 +315,7 @@
                     setSectionHidden(panel, true);
                     setRibbonButtonExpanded(command, false);
                 }));
+                if (id === "assignment_area") initializeAssignmentTransferDrag(panel, heading);
             }
 
             const logArea = documentRef.getElementById("log_area");
@@ -625,8 +671,10 @@
                 .windows-ribbon-dialog-heading > .windows-panel-close { position: absolute; top: 50%; right: 0; transform: translateY(-50%); }
                 #log_area .log-actions .windows-panel-close { flex: 0 0 auto; }
                 #section2 > #fid_file_area, #section2 > #file_area, #section2 > #pseudo3d_area, #section2 > #assignment_area { position: absolute !important; top: 50% !important; left: 50% !important; transform: translate(-50%, -50%) !important; width: min(760px, calc(100% - 32px)) !important; max-height: calc(100% - 32px) !important; overflow: auto !important; margin: 0 !important; padding: 16px !important; z-index: 9999 !important; background: #fff !important; border: 1px solid #94a3b8 !important; border-radius: 7px !important; box-shadow: 0 12px 32px rgba(15,23,42,.24) !important; }
+                #assignment_area > .windows-ribbon-dialog-heading { position: sticky; top: 0; z-index: 1; background: #fff; cursor: grab; touch-action: none; user-select: none; }
                     #section2 > #fid_file_area:not(#log_area):not(#spectra_list) { width: min(900px, calc(100% - 32px)) !important; }
-                    #section2 > #pseudo3d_area:not(#log_area):not(#spectra_list), #section2 > #assignment_area:not(#log_area):not(#spectra_list) { width: min(640px, calc(100% - 32px)) !important; }
+                #section2 > #pseudo3d_area:not(#log_area):not(#spectra_list) { width: min(640px, calc(100% - 32px)) !important; }
+                #section2 > #assignment_area:not(#log_area):not(#spectra_list) { left: var(--windows-assignment-x, 50%) !important; top: var(--windows-assignment-y, 50%) !important; width: min(640px, calc(100% - 32px)) !important; margin: 0 !important; z-index: 10001 !important; }
                 #section2 > #fid_file_area:not(#log_area):not(#spectra_list) { z-index: 10002 !important; border: 2px solid #64748b !important; }
                 #fid_file_area #button_minimize_fid_area, #pseudo3d_area #button_minimize_preudo3d_area, #assignment_area #button_minimize_assignment_area { display: none !important; }
                 :root { --windows-spectrum-rail-width: 220px; --windows-log-top: 112px; }

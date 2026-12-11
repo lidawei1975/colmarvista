@@ -40,6 +40,7 @@ function createTable_from_peak(peak, table) {
                 thead_row.appendChild(header);
                 if (headerText === "ASS") {
                     ass_index = ndx;
+                    header.setAttribute("data-sort-method", "assignment");
                 }
                 selected_headers.push(ndx);
             }
@@ -419,6 +420,22 @@ function scrollToTableRow(tableId, rowIndex) {
         sort: sort
       });
     };
+
+    const assignmentNumber = label => {
+      const text = label.trim();
+      if (/^peak\d*$/i.test(text)) return null;
+      const match = text.match(/[+-]?\d+/);
+      return match ? Number(match[0]) : null;
+    };
+
+    Tablesort.extend('assignment', () => false, (a, b) => {
+      const aNumber = assignmentNumber(a);
+      const bNumber = assignmentNumber(b);
+      if (aNumber === null && bNumber === null) return caseInsensitiveSort(a, b);
+      if (aNumber === null) return -1;
+      if (bNumber === null) return 1;
+      return bNumber - aNumber;
+    });
   
     Tablesort.prototype = {
   

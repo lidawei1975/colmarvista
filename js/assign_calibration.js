@@ -752,7 +752,7 @@
      * @param {number} tolN
      * @returns {Array<{ hsqcIdx: number, stripIdx: number, dH: number, dN: number, dist: number }>}
      */
-    function matchStripsToHsqc(hsqcList, strips, dH, dN, tolH, tolN) {
+    function matchStripsToHsqc(hsqcList, strips, dH, dN, tolH, tolN, useHungarian) {
         const nS = strips.length;
         const nH = hsqcList.length;
         if (nS === 0 || nH === 0) return [];
@@ -782,7 +782,7 @@
 
         // Use exact Hungarian 1-to-1 assignment when matrix fits well within 200x200
         const maxDim = Math.max(nS, nH);
-        if (maxDim <= 180 && typeof global.solveHungarianInt32 === 'function') {
+        if (useHungarian && maxDim <= 180 && typeof global.solveHungarianInt32 === 'function') {
             const dummyCost = 100000;
             const costMatrix = new Int32Array(maxDim * maxDim);
             costMatrix.fill(dummyCost);
@@ -939,7 +939,7 @@
         let finalMatches = [];
 
         for (const [tolH, tolN] of stages) {
-            const matches = matchStripsToHsqc(hsqcList, strips, curDH, curDN, tolH, tolN);
+            const matches = matchStripsToHsqc(hsqcList, strips, curDH, curDN, tolH, tolN, options.useHungarian !== false);
             if (matches.length >= minMatches) {
                 curDH = median(matches.map(m => m.dH));
                 curDN = median(matches.map(m => m.dN));

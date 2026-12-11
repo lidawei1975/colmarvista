@@ -476,6 +476,7 @@
         </ul>
 
         <h3>3. Distance Cutoffs & Global Chemical Shift Calibration</h3>
+        <p>Loading an assignment file estimates both global shifts from the reference and target peaks, fills the shift fields, and applies the offsets before matching. The search spans up to &plusmn;0.5 ppm for ¹H and &plusmn;3 ppm for the heteronucleus. If there is too little agreement to estimate the shifts, the run uses zero offsets. Edit either field and click <b>Re-run transfer</b> to use your own offsets.</p>
         <p>Located in the assignment transfer panel:</p>
         <ul>
           <li><b>¹H Cutoff (ppm):</b> Maximum allowable chemical shift deviation in the direct dimension (default: <code>0.02</code> ppm, or customized).</li>
@@ -485,10 +486,10 @@
           <li><b>Correcting Referencing Offsets:</b> When transferring assignments between spectra acquired on different spectrometers, temperatures, or referencing standards (e.g. DSS vs. TSP), adjust the global shifts to align the reference overlay directly over the experimental peaks.</li>
         </ul>
 
-        <h3>4. Interactive Re-Run & Clear Unmatched Option</h3>
+        <h3>4. Rerunning the Transfer</h3>
         <ul>
           <li><b>Instant Re-Run (<kbd>Enter</kbd> or Re-run Button):</b> You do not need to re-upload your file to test different cutoffs or shifts. Simply modify any cutoff or shift input and press <kbd>Enter</kbd> or click <b>Re-run transfer</b>. Matching recalculates and updates the 2D visual overlay in milliseconds.</li>
-          <li><b>Clear Unmatched Checkbox:</b> Check <i>Clear unmatched peak assignments</i> before running transfer if you want experimental peaks that fall outside the cutoff to have their existing assignment text cleared.</li>
+          <li>Each successful transfer replaces the current peak list's assignments, whether you load a new file or rerun with the current one. Unmatched peaks are marked unassigned with the label <code>peak</code>, replacing any existing labels, including labels entered by hand.</li>
         </ul>
 
         <h3>5. Real-Time 2D Visual Overlay & Verification</h3>
@@ -497,7 +498,7 @@
           <li><b>Diamonds (&loz;):</b> All incoming reference assignments are plotted as diamond markers:
             <ul>
               <li><b style="color: #1976d2;">Solid Blue Diamond:</b> Successfully matched to an experimental peak within cutoffs.</li>
-              <li><b style="color: #f57c00;">Dashed Amber Diamond:</b> Unmatched reference entry (exceeds cutoffs or no corresponding peak).</li>
+              <li><b style="color: #f57c00;">Dashed Amber Diamond:</b> Unmatched reference entry (exceeds cutoffs or no corresponding peak), with its assignment label beside the symbol.</li>
             </ul>
           </li>
           <li><b>Directed Match Arrows:</b> A solid blue arrow points from each reference diamond directly to the center of its matched experimental peak circle, providing unambiguous visual confirmation of which peak received each assignment.</li>
@@ -509,7 +510,7 @@
         <ol>
           <li>Inspect the 2D overlay and the peak table to ensure satisfactory matching.</li>
           <li>Click the prominent green <b>Finalize transfer</b> button.</li>
-          <li>The preview diamonds and arrows are immediately cleared from the 2D plot.</li>
+          <li>The preview diamonds, arrows, and unmatched assignment labels are cleared from the 2D plot.</li>
           <li>All transferred assignment labels are permanently applied to your active peak list and table, ready for label repositioning, peak profile inspection, or workspace session saving (<code>.save</code>).</li>
         </ol>
         
