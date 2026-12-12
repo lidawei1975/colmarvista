@@ -274,6 +274,68 @@ plotit.prototype.enable_magnifying_glass = function (flag, ratio, size) {
     this.magnifying_glass = flag ? flag : false; //default is false
     this.magnifying_glass_ratio = ratio ? ratio : 4.0; //default is 4.0
     this.magnifying_glass_size = size ? size : 10; //default is 10% of the plot size
+    if (!this.magnifying_glass) this.clear_magnifier();
+};
+
+plotit.prototype.clear_magnifier = function () {
+    if (this.magnifier_overlay && !this.magnifier_overlay.container.property("hidden")) {
+        this.contour_plot.drawScene();
+    }
+};
+
+plotit.prototype.draw_magnifier_overlay = function (source, lens) {
+    if (!lens) {
+        if (this.magnifier_overlay && !this.magnifier_overlay.container.property("hidden")) {
+            this.magnifier_overlay.container.property("hidden", true);
+            source.style.removeProperty("mask-image");
+        }
+        return;
+    }
+
+    const maskId = `${this.clipId}_magnifier_mask`;
+    if (!this.magnifier_overlay) {
+        // Keep the lens outside the source SVG so it cannot be magnified or exported itself.
+        const container = d3.select(source.parentElement).append("div")
+            .attr("class", "plot-magnifier")
+            .attr("aria-hidden", "true")
+            .attr("inert", "")
+            .property("hidden", true)
+            .style("position", "absolute")
+            .style("inset", "0")
+            .style("pointer-events", "none");
+        const svg = container.append("svg").attr("width", "100%").attr("height", "100%");
+        const mask = svg.append("defs").append("mask")
+            .attr("id", maskId)
+            .attr("maskUnits", "userSpaceOnUse")
+            .attr("x", 0).attr("y", 0)
+            .attr("width", "100%").attr("height", "100%");
+        mask.append("rect").attr("width", "100%").attr("height", "100%").attr("fill", "white");
+        const cutout = mask.append("rect").attr("fill", "black");
+
+        const viewport = svg.append("svg").style("overflow", "hidden");
+        const content = viewport.append("g").attr("clip-path", `url(#${this.clipId})`);
+        const copy = content.append("use").attr("href", `#${this.$vis.attr("id")}`);
+        this.magnifier_overlay = { container, cutout, viewport, content, copy };
+    }
+
+    const [left, right] = this.xRange.range();
+    const [bottom, top] = this.yRange.range();
+    const x = left + lens.left * (right - left);
+    const y = top + lens.top * (bottom - top);
+    const width = lens.width * (right - left);
+    const height = lens.height * (bottom - top);
+    const cursorX = this.xRange(lens.cursor[0]);
+    const cursorY = this.yRange(lens.cursor[1]);
+
+    const { container, cutout, viewport, content, copy } = this.magnifier_overlay;
+    cutout.attr("x", x).attr("y", y).attr("width", width).attr("height", height);
+    viewport.attr("x", x).attr("y", y).attr("width", width).attr("height", height);
+    content.attr("transform", `translate(${width / 2},${height / 2}) scale(${lens.ratio}) translate(${-cursorX},${-cursorY})`);
+    copy.attr("width", this.WIDTH).attr("height", this.HEIGHT);
+    if (container.property("hidden")) {
+        container.property("hidden", false);
+        source.style.maskImage = `url(#${maskId})`;
+    }
 };
 
 /**
@@ -1327,17 +1389,18 @@ plotit.prototype.draw = function () {
                     = "x_ppm: " + x_ppm.toFixed(3) + " ppm" + x_hz_str + x2_str + ", y_ppm: " + y_ppm.toFixed(2) + " ppm" + y_hz_str + y2_str + ", Inten: " + data_height.toExponential(2) + " ,S/N: " + signal_to_noise.toFixed(2);
             }
         }
-
-
-        if (self.magnifying_glass == true) {
-            let coordinates = (typeof d3 !== 'undefined' && d3.pointer)
-            ? d3.pointer(event, self.$vis ? self.$vis.node() : undefined)
-            : [event.offsetX, event.offsetY];
-            let x_ppm = self.xRange.invert(coordinates[0]);
-            let y_ppm = self.yRange.invert(coordinates[1]);
-            // console.log("x_ppm: " + x_ppm + ", y_ppm: " + y_ppm);
-            self.contour_plot.drawScene(0, true, [x_ppm, y_ppm], self.magnifying_glass_ratio, self.magnifying_glass_size / 100.0);
+    });
+    this.$vis.on("mousemove.magnifier", function (event) {
+        if (!self.magnifying_glass || !self.contour_plot?.gl) return;
+        const [x, y] = d3.pointer(event, this);
+        const [left, right] = self.xRange.range();
+        const [bottom, top] = self.yRange.range();
+        if (x < left || x > right || y < top || y > bottom) {
+            self.clear_magnifier();
+            return;
         }
+        const center = [self.xRange.invert(x), self.yRange.invert(y)];
+        self.contour_plot.drawScene(0, true, center, self.magnifying_glass_ratio, self.magnifying_glass_size / 100);
     });
     this.$vis.on("mouseleave", function (d) {
         let tooltip = self.tooldiv || null;
@@ -1361,12 +1424,7 @@ plotit.prototype.draw = function () {
         if (self.cross_line_timeout) {
             clearTimeout(self.cross_line_timeout);
         }
-        /**
-         * Clear the magnifying glass
-         */
-        if (self.contour_plot) {
-            self.contour_plot.drawScene(0, false, [0, 0], 5, 0.4);
-        }
+        self.clear_magnifier();
     });
 
     /**
@@ -1380,6 +1438,10 @@ plotit.prototype.draw = function () {
     if (typeof webgl_contour_plot !== 'undefined') {
         this.contour_plot = new webgl_contour_plot(this.drawto_contour);
         this.contour_plot.spectra = this.get_spectra();
+        const source = this.$vis.node().parentElement;
+        if (source.hasAttribute("data-magnifier-source")) {
+            this.contour_plot.on_magnifier_draw = lens => this.draw_magnifier_overlay(source, lens);
+        }
     } else {
         this.contour_plot = null;
     }

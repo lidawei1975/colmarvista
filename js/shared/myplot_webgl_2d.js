@@ -312,6 +312,10 @@ class webgl_contour_plot {
 
         let number_of_spectra = (this.levels_length && Array.isArray(this.levels_length)) ? this.levels_length.length : 0;
 
+        if (!flag_glass || is_multi_view || number_of_spectra === 0) {
+            this.on_magnifier_draw?.(null);
+        }
+
         if (is_multi_view) {
             this.gl.viewport(0, 0, this.gl.canvas.width, this.gl.canvas.height);
             this.gl.clearColor(1, 1, 1, 1);
@@ -441,7 +445,8 @@ class webgl_contour_plot {
         }
 
         if (flag_glass == true) {
-            this.magnification_glass(center, mag_scale, mag_size);
+            const lens = this.magnification_glass(center, mag_scale, mag_size);
+            this.on_magnifier_draw?.(lens);
         }
 
         if (flag == 1) {
@@ -456,86 +461,44 @@ class webgl_contour_plot {
      * Use drawScene() instead, because all webGl drawing needs to be done un-interrupted
      */
     magnification_glass(cursor_position, magnifying_factor, magnification_glass_size) {
-        /**
-         * Test magnification glass tool here.
-         * At cursor_position (init is ppm), we will zoom in magnifying_factor
-         */
-        /**
-         * Step 1: get canvas location in pixel from ppm (cursor_position)
-         */
-        let x_pixel = (cursor_position[0] - this.x_ppm) * this.gl.canvas.width / (this.x2_ppm - this.x_ppm);
-        let y_pixel = (cursor_position[1] - this.y_ppm) * this.gl.canvas.height / (this.y2_ppm - this.y_ppm);
+        const { width, height } = this.gl.canvas;
+        const xSpan = this.x2_ppm - this.x_ppm;
+        const ySpan = this.y2_ppm - this.y_ppm;
+        const x = (cursor_position[0] - this.x_ppm) * width / xSpan;
+        const y = (cursor_position[1] - this.y_ppm) * height / ySpan;
+        const lensWidth = Math.floor(magnification_glass_size * width);
+        const lensHeight = Math.floor(magnification_glass_size * height);
+        if (!(lensWidth > 0 && lensHeight > 0 && Number.isFinite(x) && Number.isFinite(y))) return null;
 
-        /**
-         * If x_pixel - 1.1 * magnification_glass_size * this.gl.canvas.width  < 0, 
-         * move viewing area to the right of the cursor
-         */
-        if (x_pixel - 1.1 * magnification_glass_size * this.gl.canvas.width < 0) {
+        // Keep the lens on the same side of the cursor until it reaches an edge.
+        if (x - 1.1 * lensWidth < 0) {
             this.magnification_region_x = 1;
         }
-        if (x_pixel + 1.1 * magnification_glass_size * this.gl.canvas.width > this.gl.canvas.width) {
+        if (x + 1.1 * lensWidth > width) {
             this.magnification_region_x = 0;
         }
-        if (y_pixel - 1.1 * magnification_glass_size * this.gl.canvas.height < 0) {
+        if (y - 1.1 * lensHeight < 0) {
             this.magnification_region_y = 1;
         }
-        if (y_pixel + 1.1 * magnification_glass_size * this.gl.canvas.height > this.gl.canvas.height) {
+        if (y + 1.1 * lensHeight > height) {
             this.magnification_region_y = 0;
         }
 
-        /**
-         * Get magnification glass view center ppm
-         */
-        let x_ppm_center, y_ppm_center, x_scissor, y_scissor;
-        let x_width_scissor = magnification_glass_size * this.gl.canvas.width;
-        let y_height_scissor = magnification_glass_size * this.gl.canvas.height;
-
-        if (this.magnification_region_x == 0) {
-            x_ppm_center = -0.6 * magnification_glass_size * (this.x2_ppm - this.x_ppm) + cursor_position[0];
-            x_scissor = x_pixel - magnification_glass_size * this.gl.canvas.width * 1.1;
-        }
-        else {
-            x_ppm_center = +0.6 * magnification_glass_size * (this.x2_ppm - this.x_ppm) + cursor_position[0];
-            x_scissor = x_pixel + magnification_glass_size * this.gl.canvas.width * 0.1;
-        }
-        if (this.magnification_region_y == 0) {
-            y_ppm_center = -0.6 * magnification_glass_size * (this.y2_ppm - this.y_ppm) + cursor_position[1];
-            y_scissor = y_pixel - magnification_glass_size * this.gl.canvas.height * 1.1;
-        }
-        else {
-            y_ppm_center = +0.6 * magnification_glass_size * (this.y2_ppm - this.y_ppm) + cursor_position[1];
-            y_scissor = y_pixel + magnification_glass_size * this.gl.canvas.height * 0.1;
-        }
+        const left = Math.round(x + (this.magnification_region_x ? 0.1 : -1.1) * lensWidth);
+        const bottom = Math.round(y + (this.magnification_region_y ? 0.1 : -1.1) * lensHeight);
+        const xCenter = this.x_ppm + (left + lensWidth / 2) * xSpan / width;
+        const yCenter = this.y_ppm + (bottom + lensHeight / 2) * ySpan / height;
+        const x_ppm_new = cursor_position[0] + (this.x_ppm - xCenter) / magnifying_factor;
+        const x2_ppm_new = cursor_position[0] + (this.x2_ppm - xCenter) / magnifying_factor;
+        const y_ppm_new = cursor_position[1] + (this.y_ppm - yCenter) / magnifying_factor;
+        const y2_ppm_new = cursor_position[1] + (this.y2_ppm - yCenter) / magnifying_factor;
 
         this.gl.enable(this.gl.SCISSOR_TEST);
-        this.gl.scissor(x_scissor, y_scissor, x_width_scissor, y_height_scissor);
+        this.gl.scissor(left, bottom, lensWidth, lensHeight);
         this.gl.clearColor(0.9, 0.9, 0.9, 1.0); // set background color to Gray
         this.gl.clear(this.gl.COLOR_BUFFER_BIT);
-        this._draw_ratio_heatmap(
-            cursor_position[0] + (this.x_ppm - x_ppm_center) / magnifying_factor,
-            cursor_position[0] + (this.x2_ppm - x_ppm_center) / magnifying_factor,
-            cursor_position[1] + (this.y_ppm - y_ppm_center) / magnifying_factor,
-            cursor_position[1] + (this.y2_ppm - y_ppm_center) / magnifying_factor);
-
-        this._draw_hillshading(
-            cursor_position[0] + (this.x_ppm - x_ppm_center) / magnifying_factor,
-            cursor_position[0] + (this.x2_ppm - x_ppm_center) / magnifying_factor,
-            cursor_position[1] + (this.y_ppm - y_ppm_center) / magnifying_factor,
-            cursor_position[1] + (this.y2_ppm - y_ppm_center) / magnifying_factor);
-
-        // console.log("x_scissor: " + x_scissor + " y_scissor: " + y_scissor + " x_width_scissor: " + x_width_scissor + " y_height_scissor: " + y_height_scissor);
-        // console.log("x_ppm_center: " + x_ppm_center + " y_ppm_center: " + y_ppm_center);
-
-        /**
-         * Step 3, get new ppm range, centered at cursor_position and zoom in by a factor of magnifying_factor
-         * keep in mind this.x_ppm > this.x2_ppm and this.y_ppm > this.y2_ppm (NMR convention)
-         */
-        let x_ppm_new = cursor_position[0] + (this.x_ppm - x_ppm_center) / magnifying_factor;
-        let x2_ppm_new = cursor_position[0] + (this.x2_ppm - x_ppm_center) / magnifying_factor;
-        let y_ppm_new = cursor_position[1] + (this.y_ppm - y_ppm_center) / magnifying_factor;
-        let y2_ppm_new = cursor_position[1] + (this.y2_ppm - y_ppm_center) / magnifying_factor;
-
-
+        this._draw_ratio_heatmap(x_ppm_new, x2_ppm_new, y_ppm_new, y2_ppm_new);
+        this._draw_hillshading(x_ppm_new, x2_ppm_new, y_ppm_new, y2_ppm_new);
 
         /**
          * Draw the contour plot again, but only the center part
@@ -586,6 +549,15 @@ class webgl_contour_plot {
          * Disable the scissor test.
          */
         this.gl.disable(this.gl.SCISSOR_TEST);
+        // SVG coordinates start at the top. Fractions also account for canvas pixel density.
+        return {
+            left: left / width,
+            top: (height - bottom - lensHeight) / height,
+            width: lensWidth / width,
+            height: lensHeight / height,
+            cursor: cursor_position,
+            ratio: magnifying_factor
+        };
     }
 
     /**

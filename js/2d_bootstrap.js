@@ -8,9 +8,9 @@
         "js/d3.7.min.js",
         "js/ldwmath.js",
         "js/m3.js",
-        "js/shared/myplot_webgl_2d.js?v=20261027_1",
+        "js/shared/myplot_webgl_2d.js?v=20261212_2",
         "js/myplot/cross_section_plot.js",
-        "js/shared/myplot_2d.js?v=20261212_1",
+        "js/shared/myplot_2d.js?v=20261212_2",
         "js/shared/nmr_pipeline_2d.js?v=20261027_1",
         "js/myplot/myplot_fitting.js",
         "js/peak_profile.js?v=20260928_6",
@@ -44,7 +44,7 @@
 
     async function start() {
         if (!root) throw new Error("Missing app view mount point.");
-        const response = await fetch("2d_app_view.html?v=20261211_6");
+        const response = await fetch("2d_app_view.html?v=20261212_2");
         if (!response.ok) throw new Error(`Failed to load app view (${response.status}).`);
         root.innerHTML = await response.text();
 
