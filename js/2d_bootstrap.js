@@ -10,7 +10,7 @@
         "js/m3.js",
         "js/shared/myplot_webgl_2d.js?v=20261027_1",
         "js/myplot/cross_section_plot.js",
-        "js/shared/myplot_2d.js?v=20261211_4",
+        "js/shared/myplot_2d.js?v=20261212_1",
         "js/shared/nmr_pipeline_2d.js?v=20261027_1",
         "js/myplot/myplot_fitting.js",
         "js/peak_profile.js?v=20260928_6",

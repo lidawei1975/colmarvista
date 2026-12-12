@@ -3669,6 +3669,7 @@ plotit.prototype.setup_axis_wheel = function () {
         self.reset_axis();
         if (self.x_cross_section_plot) self.x_cross_section_plot.zoom_x(self.xscale);
         if (self.y_cross_section_plot) self.y_cross_section_plot.zoom_y(self.yscale);
+        self.send_scales_to_other_window();
         self.sync_3d_views();
 
     }, { passive: false });
