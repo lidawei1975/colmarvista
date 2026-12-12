@@ -489,19 +489,20 @@
         <h3>4. Rerunning the Transfer</h3>
         <ul>
           <li><b>Instant Re-Run (<kbd>Enter</kbd> or Re-run Button):</b> You do not need to re-upload your file to test different cutoffs or shifts. Simply modify any cutoff or shift input and press <kbd>Enter</kbd> or click <b>Re-run transfer</b>. Matching recalculates and updates the 2D visual overlay in milliseconds.</li>
-          <li>Each successful transfer replaces the current peak list's assignments, whether you load a new file or rerun with the current one. Unmatched peaks are marked unassigned with the label <code>peak</code>, replacing any existing labels, including labels entered by hand.</li>
+          <li>Each run previews the proposed assignments. Finalizing replaces the current peak list's assignments and marks unmatched peaks with the label <code>peak</code>.</li>
         </ul>
 
         <h3>5. Real-Time 2D Visual Overlay & Verification</h3>
         <p>Upon transferring assignments, COLMARvista displays a dynamic graphical overlay directly on the 2D contour plot:</p>
         <ul>
-          <li><b>Diamonds (&loz;):</b> All incoming reference assignments are plotted as diamond markers:
+          <li>Every reference peak is shown as a labeled diamond.
             <ul>
               <li><b style="color: #1976d2;">Solid Blue Diamond:</b> Successfully matched to an experimental peak within cutoffs.</li>
-              <li><b style="color: #f57c00;">Dashed Amber Diamond:</b> Unmatched reference entry (exceeds cutoffs or no corresponding peak), with its assignment label beside the symbol.</li>
+              <li><b style="color: #f57c00;">Dashed Amber Diamond:</b> Unmatched reference entry (exceeds cutoffs or no corresponding peak).</li>
             </ul>
           </li>
           <li><b>Directed Match Arrows:</b> A solid blue arrow points from each reference diamond directly to the center of its matched experimental peak circle, providing unambiguous visual confirmation of which peak received each assignment.</li>
+          <li>Turn off <b>Show matched assignments</b> to hide the matched diamonds, labels, and arrows and focus on unmatched entries.</li>
           <li><b>Interactive Tooltips:</b> Hover the cursor over any diamond to view a tooltip showing the assignment label, incoming/calibrated coordinates, and the matched peak's experimental coordinates.</li>
           <li><b>Dynamic Zoom &amp; Pan Sync:</b> All diamonds and arrows remain locked to their exact chemical shift coordinates and smoothly reposition during zooming and panning.</li>
         </ul>
@@ -510,9 +511,10 @@
         <ol>
           <li>Inspect the 2D overlay and the peak table to ensure satisfactory matching.</li>
           <li>Click the prominent green <b>Finalize transfer</b> button.</li>
-          <li>The preview diamonds, arrows, and unmatched assignment labels are cleared from the 2D plot.</li>
+          <li>The preview diamonds, arrows, and reference labels are cleared from the 2D plot.</li>
           <li>All transferred assignment labels are permanently applied to your active peak list and table, ready for label repositioning, peak profile inspection, or workspace session saving (<code>.save</code>).</li>
         </ol>
+        <p>Closing the assignment transfer tool before finalizing discards the preview and keeps the existing peak assignments.</p>
         
           </div>
         </section>

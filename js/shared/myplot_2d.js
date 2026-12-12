@@ -193,6 +193,7 @@ function plotit(input) {
 
     this.assignment_overlay_data = []; // Array to store incoming assignment overlay items
     this.$assignment_overlay_group = null; // SVG group for assignment overlay
+    this.show_matched_assignments = true;
 
     this.selected_peak_cross_pos = null; // { x_ppm, y_ppm }
     this.$selected_peak_cross_group = null; // SVG group for selected peak cross marker
@@ -2783,7 +2784,7 @@ plotit.prototype.draw_extra_peaks = function () {
 };
 
 /**
- * Display the assignment transfer preview with diamonds, match arrows, and unmatched labels.
+ * Display the assignment transfer preview with labeled diamonds and match arrows.
  * @param {Array<{label: string, x: number, y: number, matched: boolean, peak_x?: number, peak_y?: number}>} items 
  */
 plotit.prototype.show_assignment_overlay = function (items) {
@@ -2817,6 +2818,10 @@ plotit.prototype.draw_assignment_overlay = function () {
         this.$assignment_overlay_group = this.$vis.append('g').attr('class', 'assignment-overlay-group');
     }
 
+    const displayedAssignments = this.show_matched_assignments
+        ? this.assignment_overlay_data
+        : this.assignment_overlay_data.filter(d => !d.matched);
+
     let defs = this.$vis.select("defs");
     if (defs.empty()) {
         defs = this.$vis.append("defs");
@@ -2837,7 +2842,7 @@ plotit.prototype.draw_assignment_overlay = function () {
     }
 
     // 1. Draw arrows connecting incoming assignment position (x, y) to matched peak position (peak_x, peak_y)
-    let matchedData = this.assignment_overlay_data.filter(d => d.matched && d.peak_x !== undefined && d.peak_y !== undefined);
+    let matchedData = displayedAssignments.filter(d => d.matched && d.peak_x !== undefined && d.peak_y !== undefined);
 
     let arrowSel = this.$assignment_overlay_group.selectAll('.assignment-arrow')
         .data(matchedData, function (d) { return d.label; });
@@ -2888,7 +2893,7 @@ plotit.prototype.draw_assignment_overlay = function () {
 
     // 2. Draw incoming assignment symbols (Diamond: ◇)
     let peakSel = this.$assignment_overlay_group.selectAll('.assignment-peak')
-        .data(this.assignment_overlay_data, function (d) { return d.label; });
+        .data(displayedAssignments, function (d) { return d.label; });
 
     peakSel.exit().remove();
 
@@ -2925,23 +2930,22 @@ plotit.prototype.draw_assignment_overlay = function () {
 
     const [left, right] = self.xRange.range();
     const [bottom, top] = self.yRange.range();
-    const unmatched = this.assignment_overlay_data.filter(d => {
-        if (d.matched) return false;
+    const visibleAssignments = displayedAssignments.filter(d => {
         const x = self.xRange(d.x);
         const y = self.yRange(d.y);
         return x >= left && x <= right && y >= top && y <= bottom;
     });
     const labelGap = 10;
-    const labels = this.$assignment_overlay_group.selectAll('.unmatched-assignment-label')
-        .data(unmatched)
+    const labels = this.$assignment_overlay_group.selectAll('.assignment-label')
+        .data(visibleAssignments)
         .join('text')
-        .attr('class', 'unmatched-assignment-label')
+        .attr('class', 'assignment-label')
         .attr('clip-path', 'url(#' + self.clipId + ')')
         .attr('pointer-events', 'none')
         .attr('font-size', 12)
         .attr('font-weight', 'bold')
         .attr('dominant-baseline', 'middle')
-        .attr('fill', '#9a4700')
+        .attr('fill', d => d.matched ? '#1565c0' : '#9a4700')
         .attr('stroke', '#fff')
         .attr('stroke-width', 2)
         .attr('stroke-linejoin', 'round')

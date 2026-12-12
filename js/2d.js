@@ -2398,6 +2398,7 @@ function minimize_assignment_area(self) {
     let content = document.getElementById("assignment_area_content");
     let container = document.getElementById("assignment_area");
     if (button_text === "-") {
+        cancel_assignment_transfer();
         self.innerText = "+";
         if (content) content.style.display = "none";
         if (container) {
@@ -3945,6 +3946,12 @@ function init_plot(input) {
     main_plot.points_start_negative = [];
     main_plot.points = new Float32Array();
 
+    const showMatchedAssignments = document.getElementById("show_matched_assignments");
+    main_plot.show_matched_assignments = showMatchedAssignments.checked;
+    showMatchedAssignments.addEventListener('change', function () {
+        main_plot.show_matched_assignments = this.checked;
+        main_plot.draw_assignment_overlay();
+    });
 
     /**
      * Event listeners for peak marker colors, size and thickness
@@ -10512,7 +10519,17 @@ function show_peak_table() {
      * @param peaks_object: the peaks object to be displayed
      * @param table: the HTML table element to be replaced
      */
-    createTable_from_peak(peaks_object, table);
+    const previewLabels = get_assignment_preview_labels(peaks_object);
+    if (previewLabels) {
+        const previewPeaks = new cpeaks();
+        previewPeaks.column_headers = peaks_object.column_headers.slice();
+        previewPeaks.column_formats = peaks_object.column_formats.slice();
+        previewPeaks.columns = peaks_object.columns.slice();
+        set_peak_assignment_column(previewPeaks, previewLabels);
+        createTable_from_peak(previewPeaks, table, false);
+    } else {
+        createTable_from_peak(peaks_object, table);
+    }
     new Tablesort(table); //make all rows sortable
 
 
@@ -11268,35 +11285,27 @@ function transfer_assignments_from_text(content, estimateShift = false) {
     }
 
     if (!target_obj || !target_obj.columns || !target_obj.columns[0] || target_obj.columns[0].length === 0) {
-        let msg = "No peak list found. Please pick or load 2D peaks or pseudo-3D peaks first.";
-        if (statusEl) statusEl.innerHTML = `<span style="color: #c62828;">❌ ${msg}</span>`;
-        alert(msg);
+        report_assignment_transfer_error("No peak list found. Please pick or load 2D peaks or pseudo-3D peaks first.");
         return;
     }
 
     let x_col_idx = target_obj.column_headers.indexOf('X_PPM');
     let y_col_idx = target_obj.column_headers.indexOf('Y_PPM');
     if (x_col_idx === -1 || y_col_idx === -1) {
-        let msg = "Target peak list is missing X_PPM or Y_PPM columns.";
-        if (statusEl) statusEl.innerHTML = `<span style="color: #c62828;">❌ ${msg}</span>`;
-        alert(msg);
+        report_assignment_transfer_error("Target peak list is missing X_PPM or Y_PPM columns.");
         return;
     }
 
     // Step 2: Parse assignment file
     const assignments = parse_assignment_text(content, target_obj);
     if (!assignments || assignments.length === 0) {
-        let msg = "No valid assignment records found in the uploaded file.";
-        if (statusEl) statusEl.innerHTML = `<span style="color: #c62828;">❌ ${msg}</span>`;
-        alert(msg);
+        report_assignment_transfer_error("No valid assignment records found in the uploaded file.");
         return;
     }
 
     // Step 3: Check Hungarian solver availability
     if (typeof solveHungarianInt32 !== 'function') {
-        let msg = "Hungarian algorithm solver (HuangarianInt32.js) is not available.";
-        if (statusEl) statusEl.innerHTML = `<span style="color: #c62828;">❌ ${msg}</span>`;
-        alert(msg);
+        report_assignment_transfer_error("Hungarian algorithm solver (HuangarianInt32.js) is not available.");
         return;
     }
 
@@ -11377,75 +11386,40 @@ function transfer_assignments_from_text(content, estimateShift = false) {
     // Step 5: Solve Hungarian assignment
     const match = solveHungarianInt32(matrix, N);
 
-    // Step 6: Filter matches by cutoffs
+    // Step 6: Build the preview without updating the target peak list.
+    const peakLabels = new Array(C).fill('peak');
     let matched_count = 0;
-    let out_of_cutoff_count = 0;
-    let matched_peaks_map = {}; // peak index j -> assignment index i
-
-    for (let i = 0; i < R; i++) {
-        let j = match[i];
-        if (j < C) {
-            let dx = Math.abs(ass_calib_x[i] - peak_x[j]);
-            let dy = Math.abs(ass_calib_y[i] - peak_y[j]);
-            if (dx <= CUTOFF_X && dy <= CUTOFF_Y) {
-                matched_peaks_map[j] = i;
-                matched_count++;
-            } else {
-                out_of_cutoff_count++;
-            }
+    const overlay_items = assignments.map((assignment, i) => {
+        const j = match[i];
+        const x = ass_calib_x[i];
+        const y = ass_calib_y[i];
+        const matched = j < C && Math.abs(x - peak_x[j]) <= CUTOFF_X && Math.abs(y - peak_y[j]) <= CUTOFF_Y;
+        if (matched) {
+            peakLabels[j] = assignment.label;
+            matched_count++;
         }
-    }
+        return {
+            label: assignment.label,
+            x,
+            y,
+            orig_x: assignment.x,
+            orig_y: assignment.y,
+            matched,
+            peak_x: matched ? peak_x[j] : undefined,
+            peak_y: matched ? peak_y[j] : undefined
+        };
+    });
+    pending_assignment_transfer = { target: target_obj, peakLabels, x: Array.from(peak_x), y: Array.from(peak_y) };
 
-    // Step 7: Ensure 'ASS' column exists in target_obj
-    let ass_idx = target_obj.column_headers.indexOf('ASS');
-    if (ass_idx === -1) {
-        let y_idx = target_obj.column_headers.indexOf('Y_PPM');
-        let insert_pos = (y_idx !== -1) ? y_idx + 1 : target_obj.column_headers.length;
-        target_obj.column_headers.splice(insert_pos, 0, 'ASS');
-        target_obj.column_formats.splice(insert_pos, 0, '%12s');
-        target_obj.columns.splice(insert_pos, 0, new Array(C).fill(''));
-        ass_idx = insert_pos;
-    }
-
-    const peakLabels = target_obj.columns[ass_idx];
-
-    for (let j = 0; j < C; j++) {
-        const assignmentIndex = matched_peaks_map[j];
-        peakLabels[j] = assignmentIndex === undefined ? 'peak' : assignments[assignmentIndex].label;
-    }
-
-    // Step 8: Update display
+    // Step 7: Show the proposed assignments in the table and label each reference peak on the plot.
     if (target_obj === pseudo3d_fitted_peaks_object) {
         let p3dCheck = document.getElementById("show_pseudo3d_peaks");
         if (p3dCheck) p3dCheck.checked = true;
         show_hide_peaks(-2, 'fitted', true);
-    } else {
+    } else if (get_current_peak_object()) {
         show_peak_table();
-        if (main_plot && target_obj === get_current_peak_object()) {
-            const indexes = target_obj.get_column_by_header('INDEX');
-            main_plot.update_peak_assignments(new Map(indexes.map((index, row) => [Number(index), peakLabels[row]])));
-        }
     }
-
-    // Step 9: Show visual overlay on 2D plot (diamonds for all incoming assignments + arrows for matched)
-    if (typeof main_plot !== 'undefined' && main_plot && typeof main_plot.show_assignment_overlay === 'function') {
-        let overlay_items = [];
-        for (let i = 0; i < R; i++) {
-            let j = match[i];
-            let is_matched = (j < C && Math.abs(ass_calib_x[i] - peak_x[j]) <= CUTOFF_X && Math.abs(ass_calib_y[i] - peak_y[j]) <= CUTOFF_Y);
-            overlay_items.push({
-                label: assignments[i].label,
-                x: ass_calib_x[i],
-                y: ass_calib_y[i],
-                orig_x: assignments[i].x,
-                orig_y: assignments[i].y,
-                matched: is_matched,
-                peak_x: is_matched ? peak_x[j] : undefined,
-                peak_y: is_matched ? peak_y[j] : undefined
-            });
-        }
-        main_plot.show_assignment_overlay(overlay_items);
-    }
+    main_plot?.show_assignment_overlay(overlay_items);
 
     const finBtn = document.getElementById("button_finalize_assignment");
     if (finBtn) finBtn.disabled = false;
@@ -11456,30 +11430,90 @@ function transfer_assignments_from_text(content, estimateShift = false) {
     let shiftInfo = (SHIFT_X !== 0 || SHIFT_Y !== 0)
         ? ` [shift: Δ1H=${SHIFT_X >= 0 ? '+' : ''}${SHIFT_X} ppm, Δhetero=${SHIFT_Y >= 0 ? '+' : ''}${SHIFT_Y} ppm]`
         : '';
-    let summaryMsg = `✓ Transferred ${matched_count} assignments${fileInfo} to ${target_name}${shiftInfo} [cutoffs: 1H ≤ ${CUTOFF_X} ppm, hetero ≤ ${CUTOFF_Y} ppm] (${unassigned_peaks} peaks unassigned, ${unmatched_file} file entries outside cutoff/unmatched).${calibrationInfo}`;
+    let summaryMsg = `Preview: ${matched_count} assignments${fileInfo} for ${target_name}${shiftInfo} [cutoffs: 1H ≤ ${CUTOFF_X} ppm, hetero ≤ ${CUTOFF_Y} ppm] (${unassigned_peaks} peaks unassigned, ${unmatched_file} file entries outside cutoff/unmatched).${calibrationInfo}`;
     console.log('[Assignment Transfer]', summaryMsg);
 
     if (statusEl) {
-        statusEl.innerHTML = `<span style="color: #2e7d32; font-weight: bold;">${summaryMsg}</span>`;
+        statusEl.textContent = summaryMsg;
     }
 }
 
 let last_loaded_assignment_text = null;
 let last_loaded_assignment_filename = null;
+let pending_assignment_transfer = null;
+let assignment_file_reader = null;
 
-/**
- * Finalize assignment transfer and remove preview overlay (incoming assignment symbols & arrows)
- */
-function finalize_assignments() {
-    if (typeof main_plot !== 'undefined' && main_plot && typeof main_plot.clear_assignment_overlay === 'function') {
-        main_plot.clear_assignment_overlay();
+function get_assignment_preview_labels(target) {
+    const preview = pending_assignment_transfer;
+    if (!preview || preview.target !== target) return null;
+    const x = target.get_column_by_header('X_PPM');
+    const y = target.get_column_by_header('Y_PPM');
+    if (x.length !== preview.x.length || y.length !== preview.y.length ||
+        !x.every((value, row) => Object.is(value, preview.x[row]) && Object.is(y[row], preview.y[row]))) {
+        return null;
     }
+    return preview.peakLabels;
+}
+
+function set_peak_assignment_column(target, labels) {
+    const column = target.column_headers.indexOf('ASS');
+    if (column !== -1) {
+        target.columns[column] = labels.slice();
+        return;
+    }
+    const position = target.column_headers.indexOf('Y_PPM') + 1;
+    target.column_headers.splice(position, 0, 'ASS');
+    target.column_formats.splice(position, 0, '%12s');
+    target.columns.splice(position, 0, labels.slice());
+}
+
+function clear_assignment_preview() {
+    const target = pending_assignment_transfer?.target;
+    pending_assignment_transfer = null;
+    main_plot?.clear_assignment_overlay();
     const finBtn = document.getElementById("button_finalize_assignment");
     if (finBtn) finBtn.disabled = true;
-    let statusEl = document.getElementById("assignment_transfer_status");
-    if (statusEl) {
-        statusEl.innerHTML += ` <span style="color: #2e7d32; font-weight: bold;">(Finalized)</span>`;
+    if (target && target === get_current_peak_object()) show_peak_table();
+}
+
+function cancel_assignment_transfer() {
+    if (!pending_assignment_transfer && !assignment_file_reader) return;
+    const reader = assignment_file_reader;
+    assignment_file_reader = null;
+    reader?.abort();
+    clear_assignment_preview();
+    document.getElementById("assignment_transfer_status").textContent = '';
+}
+
+function report_assignment_transfer_error(message) {
+    clear_assignment_preview();
+    document.getElementById("assignment_transfer_status").textContent = message;
+    alert(message);
+}
+
+/**
+ * Commit the displayed transfer to the peak list and clear the preview.
+ */
+function finalize_assignments() {
+    if (!pending_assignment_transfer) return;
+    const { target } = pending_assignment_transfer;
+    const labels = get_assignment_preview_labels(target);
+    const targetExists = target === pseudo3d_fitted_peaks_object || hsqc_spectra.some(s =>
+        s && s.spectrum_origin !== -3 && (s.picked_peaks_object === target || s.fitted_peaks_object === target));
+    const statusEl = document.getElementById("assignment_transfer_status");
+    if (!targetExists || !labels) {
+        clear_assignment_preview();
+        statusEl.textContent = 'The target peak list changed. Re-run the transfer before finalizing.';
+        return;
     }
+
+    set_peak_assignment_column(target, labels);
+    clear_assignment_preview();
+    if (main_plot && target === get_current_peak_object()) {
+        const indexes = target.get_column_by_header('INDEX');
+        main_plot.update_peak_assignments(new Map(indexes.map((index, row) => [Number(index), labels[row]])));
+    }
+    statusEl.textContent = statusEl.textContent.replace(/^Preview: /, 'Finalized: ');
 }
 
 /**
@@ -11487,10 +11521,7 @@ function finalize_assignments() {
  */
 function retry_assignment_transfer() {
     if (!last_loaded_assignment_text) {
-        let msg = "No assignment file has been loaded yet. Please click 'Load assignment file' first.";
-        let statusEl = document.getElementById("assignment_transfer_status");
-        if (statusEl) statusEl.innerHTML = `<span style="color: #c62828;">❌ ${msg}</span>`;
-        alert(msg);
+        report_assignment_transfer_error("No assignment file has been loaded yet. Please click 'Load assignment file' first.");
         return;
     }
     transfer_assignments_from_text(last_loaded_assignment_text);
@@ -11503,19 +11534,25 @@ function retry_assignment_transfer() {
 function load_assignment_file(inputElement) {
     if (!inputElement || !inputElement.files || inputElement.files.length === 0) return;
     const file = inputElement.files[0];
+    inputElement.value = ''; // Allow re-uploading the same file.
+    assignment_file_reader?.abort();
     const reader = track_file_reader(new FileReader());
+    assignment_file_reader = reader;
     reader.onload = function (e) {
+        if (assignment_file_reader !== reader) return;
+        assignment_file_reader = null;
         last_loaded_assignment_text = e.target.result;
         last_loaded_assignment_filename = file.name;
         const retryBtn = document.getElementById("button_retry_assignment");
         if (retryBtn) retryBtn.disabled = false;
         transfer_assignments_from_text(last_loaded_assignment_text, true);
-        inputElement.value = ''; // Allow re-uploading the same file
     };
     reader.onerror = function (err) {
+        if (assignment_file_reader !== reader) return;
+        assignment_file_reader = null;
         console.error("Error reading assignment file:", err);
-        let statusEl = document.getElementById("assignment_transfer_status");
-        if (statusEl) statusEl.innerHTML = `<span style="color: #c62828;">❌ Failed to read file: ${file.name}</span>`;
+        clear_assignment_preview();
+        document.getElementById("assignment_transfer_status").textContent = `Failed to read file: ${file.name}`;
     };
     reader.readAsText(file);
 }

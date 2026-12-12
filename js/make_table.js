@@ -4,10 +4,11 @@
  * Create a table from a cpeaks object
  * @param {*} peak: a cpeaks object (defined in peaks.js)  
  * @param {*} table: the HTML table elements to be filled
+ * @param {boolean} editableAssignments - Allow editing the assignment cells.
 
  * @returns 
  */
-function createTable_from_peak(peak, table) {
+function createTable_from_peak(peak, table, editableAssignments = true) {
    
     table.style.width = '100%';
     table.style.borderCollapse = 'collapse';
@@ -199,7 +200,7 @@ function createTable_from_peak(peak, table) {
             const cell = document.createElement("td");
             let text = peak.format_value(peak.columns[selected_headers[j]][i], peak.column_formats[selected_headers[j]]);
             cell.textContent = text;
-            if (selected_headers[j] === ass_index) {
+            if (editableAssignments && selected_headers[j] === ass_index) {
                 cell.classList.add("editable_cell");
             }
             row.appendChild(cell);

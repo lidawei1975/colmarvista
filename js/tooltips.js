@@ -159,8 +159,8 @@
         assignment_shift_h: "Global offset (ppm) added to the incoming 1H assignments to correct a calibration mismatch.",
         assignment_shift_hetero: "Global offset (ppm) added to the incoming heteronucleus assignments to correct a calibration mismatch.",
         assignment_transfer_file: "Assignment file (.list, .tab or .txt) with Assignment, w1 and w2 columns.",
-        button_load_assignment: "Load an assignment file, estimate the global shifts, and transfer assignments to the current peak list.",
-        button_retry_assignment: "Rerun with the current cutoffs and shifts. Peaks left unmatched have their labels cleared.",
+        button_load_assignment: "Load an assignment file, estimate the global shifts, and preview the proposed assignments.",
+        button_retry_assignment: "Update the preview with the current cutoffs and shifts.",
 
         /** Plot controls */
         plot_font_size: "Font size of the plot labels (12-72).",

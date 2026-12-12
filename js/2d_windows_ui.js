@@ -173,7 +173,10 @@
                 setPeakLabelSettingsOpen(false);
             } else if (document.body.classList.contains("windows-spec-edit-open")) {
                 setSpecEditOpen(false);
+            } else {
+                return false;
             }
+            return true;
         }
 
         function setSpecEditOpen(open) {
@@ -201,6 +204,7 @@
         }
 
         function setSectionHidden(element, hidden) {
+            if (hidden && element.id === "assignment_area") cancel_assignment_transfer();
             element.classList.toggle("windows-section-hidden", hidden);
             if (hidden) {
                 element.style.setProperty("display", "none", "important");
@@ -814,7 +818,11 @@
             const closeSpecEdit = appElement("button_close_spec_edit");
             if (closeSpecEdit) closeSpecEdit.addEventListener("click", () => setSpecEditOpen(false));
             documentRef.addEventListener("keydown", event => {
-                if (event.key === "Escape") closeActiveDialog();
+                if (event.key !== "Escape" || closeActiveDialog()) return;
+                const assignmentPanel = appElement("assignment_area");
+                if (windowsUiActive && assignmentPanel && !assignmentPanel.classList.contains("windows-section-hidden")) {
+                    toggleSection("assignment_area");
+                }
             });
             ["load_and_save", "fid_file_area", "file_area", "pseudo3d_area", "assignment_area"].forEach(id => {
                 const element = documentRef.getElementById(id);
@@ -1022,6 +1030,7 @@
                 setPeakTableEnabled(peakTableEnabled);
                 document.title = "COLMARvista 2D - Windows UI";
             } else {
+                cancel_assignment_transfer();
                 windowsUiActive = false;
                 body.classList.remove("windows-ui-active", "windows-spectrum-list-collapsed");
                 body.classList.add("legacy-ui-mode");

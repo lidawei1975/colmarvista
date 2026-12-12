@@ -275,7 +275,7 @@
                     <strong>Assignment transfer tool</strong>
                 </p>
                 <div id="assignment_area_content" style="margin-top: 6px;">
-                    <span class="information">Load an assignment file (.list, .tab, .txt) with Assignment, w1, w2 to transfer assignments to the current peak list (2D or pseudo-3D) using the Hungarian method. Each run replaces existing assignments and marks unmatched peaks as unassigned.</span>
+                    <span class="information">Load an assignment file (.list, .tab, .txt) with Assignment, w1, w2 to preview a transfer to the current 2D or pseudo-3D peak list. Finalize to replace existing assignments and mark unmatched peaks as unassigned. Closing the tool discards the preview.</span>
                     <div style="margin-top: 8px; display: flex; align-items: center; gap: 12px; flex-wrap: wrap;">
                         <span>
                             <label for="assignment_cutoff_h"><strong><sup>1</sup>H Cutoff (ppm):</strong> </label>
@@ -298,7 +298,10 @@
                         <input type="file" id="assignment_transfer_file" style="display: none;" accept=".list,.tab,.txt,.csv,*" onchange="load_assignment_file(this)">
                         <button type="button" id="button_load_assignment" onclick="document.getElementById('assignment_transfer_file').click()" style="padding: 3px 12px; font-weight: bold; cursor: pointer;">Load assignment file</button>
                         <button type="button" id="button_retry_assignment" onclick="retry_assignment_transfer()" disabled style="padding: 3px 12px; cursor: pointer;">Re-run transfer</button>
-                        <button type="button" id="button_finalize_assignment" onclick="finalize_assignments()" disabled style="padding: 3px 14px; font-weight: bold; cursor: pointer; background-color: #2e7d32; color: white; border: 1px solid #1b5e20; border-radius: 3px;" title="Clear preview diamonds and arrows from plot while preserving transferred assignments">Finalize transfer</button>
+                        <button type="button" id="button_finalize_assignment" onclick="finalize_assignments()" disabled style="padding: 3px 14px; font-weight: bold; cursor: pointer; background-color: #2e7d32; color: white; border: 1px solid #1b5e20; border-radius: 3px;" title="Apply the proposed assignments and clear the preview from the plot">Finalize transfer</button>
+                        <label for="show_matched_assignments" title="Show matched reference diamonds, labels, and arrows in the plot preview">
+                            <input type="checkbox" id="show_matched_assignments" checked> Show matched assignments
+                        </label>
                     </div>
                     <div style="margin-top: 6px;">
                         <span id="assignment_transfer_status" style="font-size: 13px; font-weight: 500;"></span>
