@@ -93,6 +93,20 @@
             gap: 6px;
             flex-wrap: wrap;
         }
+        .slot-second-pass {
+            display: flex;
+            align-items: center;
+            gap: 4px;
+            font-size: 13px;
+            cursor: pointer;
+        }
+        .assignment-recon-legend {
+            display: inline-flex;
+            gap: 10px;
+            margin-left: 12px;
+            font-size: 12px;
+            font-weight: normal;
+        }
         .btn-primary {
             background: #2b5797;
             color: #fff;
@@ -412,6 +426,7 @@
                             <button type="button" class="btn-secondary" id="btn_load_peaks_hnca" onclick="document.getElementById('peak_file_hnca').click()">Load Peaks</button>
                             <button type="button" class="btn-secondary" id="btn_load_weak_peaks_hnca" onclick="document.getElementById('weak_peak_file_hnca').click()">Load Weak Peaks</button>
                         </div>
+                        <label class="slot-second-pass"><input type="checkbox" id="check_second_pass_hnca" checked> Run second pass (scale3)</label>
                     </div>
 
                     <!-- HNCOCA -->
@@ -431,6 +446,7 @@
                             <button type="button" class="btn-secondary" id="btn_load_peaks_hncoca" onclick="document.getElementById('peak_file_hncoca').click()">Load Peaks</button>
 							<button type="button" class="btn-secondary" id="btn_load_weak_peaks_hncoca" onclick="document.getElementById('weak_peak_file_hncoca').click()">Load Weak Peaks</button>
                         </div>
+                        <label class="slot-second-pass"><input type="checkbox" id="check_second_pass_hncoca" checked> Run second pass (scale3)</label>
                     </div>
 
                     <!-- HNCO -->
@@ -448,6 +464,7 @@
                             <button type="button" class="btn-secondary" id="btn_save_peaks_hnco" onclick="save_slot_peaks('hnco')" disabled>Save Peaks</button>
                             <button type="button" class="btn-secondary" id="btn_load_peaks_hnco" onclick="document.getElementById('peak_file_hnco').click()">Load Peaks</button>
                         </div>
+                        <label class="slot-second-pass"><input type="checkbox" id="check_second_pass_hnco"> Run second pass (scale3)</label>
                     </div>
 
                     <!-- HNCACO -->
@@ -465,6 +482,7 @@
                             <button type="button" class="btn-secondary" id="btn_save_peaks_hncaco" onclick="save_slot_peaks('hncaco')" disabled>Save Peaks</button>
                             <button type="button" class="btn-secondary" id="btn_load_peaks_hncaco" onclick="document.getElementById('peak_file_hncaco').click()">Load Peaks</button>
                         </div>
+                        <label class="slot-second-pass"><input type="checkbox" id="check_second_pass_hncaco"> Run second pass (scale3)</label>
                     </div>
                 </div>
             </div>
@@ -677,7 +695,7 @@
                 <div class="assign-strip-list" id="assignment_strip_list"></div>
                 <div id="assignment_recon_row_header" style="display: none; margin: 12px 0 6px; padding-top: 8px; border-top: 1px dashed #cbd5e1; font-size: 13px; font-weight: bold; color: #334155;">
                     Reconstructed Spectrum (from Deconvolved Peaks) — HNCA &amp; HN(CO)CA
-                    <span id="assignment_recon_legend" style="display: inline-flex; gap: 10px; margin-left: 12px; font-size: 12px; font-weight: normal;"></span>
+                    <span class="assignment-recon-legend" id="assignment_recon_legend"></span>
                 </div>
                 <div class="assign-strip-list" id="assignment_recon_strip_list" style="display: none;"></div>
             </div>
@@ -712,6 +730,7 @@
                 <div class="assign-strip-list" id="assignment_co_strip_list"></div>
                 <div id="assignment_co_recon_row_header" style="display: none; margin: 12px 0 6px; padding-top: 8px; border-top: 1px dashed #cbd5e1; font-size: 13px; font-weight: bold; color: #334155;">
                     Reconstructed Spectrum (from Deconvolved Peaks) — HN(CA)CO &amp; HNCO
+                    <span class="assignment-recon-legend"></span>
                 </div>
                 <div class="assign-strip-list" id="assignment_co_recon_strip_list" style="display: none;"></div>
             </div>
@@ -745,7 +764,7 @@
     <script type="text/javascript" src="js/tools/HuangarianInt32.js"></script>
     <script type="text/javascript" src="js/wasm_runner.js"></script>
     <script type="text/javascript" src="js/assign_calibration.js"></script>
-    <script type="text/javascript" src="js/index_assign.js"></script>
+    <script type="text/javascript" src="js/index_assign.js?v=20261214_1"></script>
 </body>
 
 </html>

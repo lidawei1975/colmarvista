@@ -95,6 +95,7 @@ var mathTool = new ldwmath();
             fittedPeaksTab: '',
             peaks: [],
             weakPeaks: [],
+            weakPeaksFromFit: false,
             appliedShift: { H: 0, N: 0 },
             calibrationResult: null,
             status: 'Empty'
@@ -205,6 +206,7 @@ var mathTool = new ldwmath();
             }
 
             if (def.kind === '3d') {
+                document.getElementById('check_second_pass_' + def.key).disabled = assignState.isDeconvolving;
                 if (ds.loaded) any3dLoaded = true;
                 if (ds.loaded && ds.peaks.length > 0) any3dDeconvolved = true;
                 const tab = document.querySelector(`.tab-3d-btn[data-slot="${def.key}"]`);
@@ -486,6 +488,7 @@ var mathTool = new ldwmath();
             }
             if (!hadPreloadedWeak) {
                 ds.weakPeaks = [];
+                ds.weakPeaksFromFit = false;
             } else {
                 resolveLoaded3DPeaksWithSpectrum(ds, ds.weakPeaks);
             }
@@ -1172,6 +1175,8 @@ var mathTool = new ldwmath();
     }
 
     function getWeakPeakColor(slotKey) {
+        if (slotKey === 'hnco') return '#0e7490';
+        if (slotKey === 'hncaco') return '#be185d';
 		const inputId = slotKey === 'hncoca' ? 'color_weak_peak_hncoca' : 'color_weak_peak';
 		const fallback = slotKey === 'hncoca' ? '#0891b2' : '#c026d3';
 		return (document.getElementById(inputId) || {}).value || fallback;
@@ -1758,7 +1763,7 @@ var mathTool = new ldwmath();
 
     function run3dPickAndFitWorker(ft3Bytes, params, label) {
         return new Promise((resolve, reject) => {
-            const worker = new Worker('./js/webass_3d.js');
+            const worker = new Worker('./js/webass_3d.js?v=20261214_2');
             const cleanup = () => {
                 try { worker.terminate(); } catch (e) { /* ignore */ }
             };
@@ -1775,7 +1780,7 @@ var mathTool = new ldwmath();
                 if (e.data && e.data['#sym:webassembly_job '] === 'pick_and_fit_3d') {
                     cleanup();
                     if (e.data.success && e.data.resultString) {
-                        resolve(e.data.resultString);
+                        resolve(e.data);
                     } else {
                         reject(new Error(e.data.error || '3D peak picking & fitting failed.'));
                     }
@@ -1787,10 +1792,8 @@ var mathTool = new ldwmath();
             };
             worker.postMessage({
                 '#sym:webassembly_job ': 'pick_and_fit_3d',
-                ft3Bytes: ft3Bytes,
-                noiseLevel: params.noiseLevel,
-                scale1: params.scale1,
-                scale2: params.scale2,
+                ft3Bytes,
+                runWeakPass: params.runWeakPass,
                 newPeakCutoff: params.newPeakCutoff
             }, [ft3Bytes.buffer]);
         });
@@ -1963,27 +1966,30 @@ var mathTool = new ldwmath();
         appendAssignLog(`[deconv] Starting 3D deconvolution for ${ds.label}...`);
 
         const s0 = ds.planes[0];
-        const noise = Math.max(s0.noise_level || 1e-6, 1e-12);
-        const mul = getContourParams('3d').mul;
-        const scale1 = Math.max(5.5, mul);
-        const scale2 = Math.max(3.0, mul * 0.5);
+        const runWeakPass = document.getElementById('check_second_pass_' + slotKey).checked;
         const cutoff = parseFloat((document.getElementById('input_assign_peak_cutoff') || {}).value) || 0.4;
 
         const ft3Buf = buildFt3BufferFromPlanes(ds.planes);
         const ft3Bytes = new Uint8Array(ft3Buf);
-        const resultString = await run3dPickAndFitWorker(ft3Bytes, {
-            noiseLevel: noise,
-            scale1,
-            scale2,
+        const { resultString, weakResultString } = await run3dPickAndFitWorker(ft3Bytes, {
+            runWeakPass,
             newPeakCutoff: cutoff
         }, ds.label);
 
+        const peaks = parse3DPeaksText(resultString, s0, ds.dimMap);
+        const weakPeaks = runWeakPass ? parse3DPeaksText(weakResultString, s0, ds.dimMap) : [];
         ds.fittedPeaksTab = resultString;
-        ds.peaks = parse3DPeaksText(resultString, s0, ds.dimMap);
+        ds.peaks = peaks;
+        if (runWeakPass || ds.weakPeaksFromFit) {
+            ds.weakPeaks = weakPeaks;
+            ds.weakPeaksFromFit = runWeakPass;
+        }
         ds.status = 'Deconvolved';
 
-        setSlotBadge(slotKey, `${ds.peaks.length} peaks`, 'deconvolved');
-        appendAssignLog(`[deconv] ${ds.label} deconvolution complete: ${ds.peaks.length} fitted 3D peaks.`);
+        const weakBadge = ds.weakPeaks.length > 0 ? ` + ${ds.weakPeaks.length} weak` : '';
+        setSlotBadge(slotKey, `${peaks.length} peaks${weakBadge}`, 'deconvolved');
+        const weakSummary = runWeakPass ? `, ${weakPeaks.length} weak peaks` : '';
+        appendAssignLog(`[deconv] ${ds.label} deconvolution complete: ${peaks.length} fitted 3D peaks${weakSummary}.`);
 
         if (assignState.active3dKey === slotKey) {
             draw3dPeakSymbols();
@@ -2056,6 +2062,7 @@ var mathTool = new ldwmath();
                 statusEl.style.color = '#b91c1c';
                 statusEl.innerText = '2D HSQC peak list is required before 1H/15N calibration can run.';
             }
+            refreshOpenAssignmentCrossSections();
             return;
         }
 
@@ -2621,6 +2628,7 @@ var mathTool = new ldwmath();
             }
 
             ds.weakPeaks = weakPeaks;
+            ds.weakPeaksFromFit = false;
             const badgeStr = ds.peaks.length > 0
                 ? `${ds.peaks.length} + ${weakPeaks.length} weak`
                 : `${weakPeaks.length} weak peaks`;
@@ -3111,9 +3119,7 @@ var mathTool = new ldwmath();
         }
         let reconWeakHsqcTrace = null;
         let reconWeakPeak3dTrace = null;
-		if ((ds.key === 'hnca' || ds.key === 'hncoca') &&
-			Array.isArray(ds.weakPeaks) && ds.weakPeaks.length > 0 &&
-			typeof cal.extractReconstructed1DTraceCAtHN === 'function') {
+        if (ds.weakPeaks?.length > 0 && typeof cal.extractReconstructed1DTraceCAtHN === 'function') {
             reconWeakHsqcTrace = cal.extractReconstructed1DTraceCAtHN(ds.planes, ds.dimMap, ds.weakPeaks, target.hsqcH, target.hsqcN);
             const bestWeak3dPeak = cal.findNearestPeakHN(ds.weakPeaks, target.hsqcH, target.hsqcN, 0.03, 0.30);
             if (bestWeak3dPeak) {
@@ -3595,27 +3601,24 @@ var mathTool = new ldwmath();
         render_assignment_cross_sections();
     }
 
-    function updateReconWeakLegend() {
-        const legend = document.getElementById('assignment_recon_legend');
+    function updateReconWeakLegend(legend, specs) {
         if (!legend) return;
         const av = assignState.assignmentView;
         const show = av.showReconWeak || { hnca: true, hncoca: true };
-        const entries = [
-            { key: 'hnca', label: 'HNCA Weak (Recon)', color: getWeakPeakColor('hnca') },
-            { key: 'hncoca', label: 'HN(CO)CA Weak (Recon)', color: getWeakPeakColor('hncoca') }
-        ];
         legend.replaceChildren();
-        for (const entry of entries) {
-            const ds = assignState.datasets[entry.key];
+        for (const { key, name } of specs) {
+            const ds = assignState.datasets[key];
             if (!ds || !Array.isArray(ds.weakPeaks) || ds.weakPeaks.length === 0) continue;
-            const visible = show[entry.key] !== false;
+            const visible = show[key] !== false;
+            const color = visible ? getWeakPeakColor(key) : '#94a3b8';
+            const label = `${name} Weak (Recon)`;
             const button = document.createElement('button');
             button.type = 'button';
-            button.style.cssText = `border: 0; background: transparent; color: ${visible ? entry.color : '#94a3b8'}; cursor: pointer; padding: 0; font-size: 12px; text-decoration: ${visible ? 'none' : 'line-through'};`;
-            button.textContent = entry.label;
-            button.title = `${visible ? 'Hide' : 'Show'} ${entry.label}`;
+            button.style.cssText = `border: 0; background: transparent; color: ${color}; cursor: pointer; padding: 0; font-size: 12px; text-decoration: ${visible ? 'none' : 'line-through'};`;
+            button.textContent = label;
+            button.title = `${visible ? 'Hide' : 'Show'} ${label}`;
             button.setAttribute('aria-pressed', visible ? 'true' : 'false');
-            button.onclick = () => toggleReconWeakTrace(entry.key);
+            button.onclick = () => toggleReconWeakTrace(key);
             legend.appendChild(button);
         }
         legend.style.display = legend.children.length > 0 ? 'inline-flex' : 'none';
@@ -3665,7 +3668,7 @@ var mathTool = new ldwmath();
         if (reconContainer) {
             if (hasReconSpectra && visibleItems.length > 0) {
                 if (reconHeader) reconHeader.style.display = 'block';
-                if (cfg.reconHeaderId === 'assignment_recon_row_header') updateReconWeakLegend();
+                updateReconWeakLegend(reconHeader?.querySelector('.assignment-recon-legend'), cfg.specs);
                 reconContainer.style.display = 'flex';
                 renderStripRow(reconContainer, visibleItems, cfg.reconSvgPrefix, yDomain, cfg, true);
             } else {
