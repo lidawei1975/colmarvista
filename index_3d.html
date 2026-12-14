@@ -257,6 +257,12 @@
                         onchange="toggle_visualize_3d(this.checked)"> Visualize 3D</label>
                 <label style="margin-right: 10px; cursor: pointer;"><input type="checkbox" id="check_visualize_proj"
                         onchange="toggle_visualize_proj(this.checked)"> Visualize Proj</label>
+                <label for="proj_mode_select" style="margin-right: 10px;">Proj Mode:
+                    <select id="proj_mode_select" onchange="set_projection_mode(this.value)">
+                        <option value="max" selected>Max</option>
+                        <option value="mean">Mean</option>
+                    </select>
+                </label>
                 <button onclick="run_auto_phase_on_loaded_spectrum()">Auto Phase</button>
                 <button id="button_flip_direct_180" onclick="flip_direct_phase_180()" title="Apply additional 180° phase along direct dimension to flip real part sign">Flip 180°</button>
                 <br>
@@ -757,9 +763,9 @@
                 <!-- Section 2: Projected 2D View -->
                 <div id="container_projection_view"
                     style="width: 98%; box-sizing: border-box; border: 2px solid #2a9d8f; padding: 10px; border-radius: 12px; background: #fff; box-shadow: 0 4px 15px rgba(0,0,0,0.1); display: none;">
-                    <h2
+                    <h2 id="proj_z_title"
                         style="text-align: center; margin-top: 0; color: #264653; border-bottom: 2px solid #e9c46a; padding-bottom: 10px;">
-                        z-Projection (Averaged) View</h2>
+                        z-Projection (Max) View</h2>
 
                     <div
                         style="display: flex; flex-direction: row; gap: 20px; justify-content: center; align-items: flex-start;">
@@ -787,6 +793,12 @@
 
                                 <div id="proj_contour_controls"
                                     style="width: 100%; margin-bottom: 15px; padding: 10px; border: 1px solid #ccc; background: #f9f9f9; border-radius: 4px; text-align: center;">
+                                    <label for="proj_z_mode_select" style="margin-right: 8px; font-weight: bold;">Proj:
+                                        <select id="proj_z_mode_select" onchange="set_projection_mode(this.value)">
+                                            <option value="max" selected>Max</option>
+                                            <option value="mean">Mean</option>
+                                        </select>
+                                    </label>
                                     <span id="proj_noise_level_display" style="font-weight: bold;">Proj. Noise: -</span>
                                     <button onclick="estimate_proj_noise()">Estimate Noise</button>
                                     <label>Start (x noise): </label><input type="number"
@@ -830,9 +842,9 @@
                 <!-- Section 3: Projected 2D View (Y-Projection) -->
                 <div id="container_projection_y_view"
                     style="width: 98%; box-sizing: border-box; border: 2px solid #2a9d8f; padding: 10px; border-radius: 12px; background: #fff; box-shadow: 0 4px 15px rgba(0,0,0,0.1); margin-top: 30px; display: none;">
-                    <h2
+                    <h2 id="proj_y_title"
                         style="text-align: center; margin-top: 0; color: #264653; border-bottom: 2px solid #e9c46a; padding-bottom: 10px;">
-                        y-Projection (Averaged) View</h2>
+                        y-Projection (Max) View</h2>
 
                     <div
                         style="display: flex; flex-direction: row; gap: 20px; justify-content: center; align-items: flex-start;">
@@ -860,6 +872,12 @@
 
                                 <div id="proj_y_contour_controls"
                                     style="width: 100%; margin-bottom: 15px; padding: 10px; border: 1px solid #ccc; background: #f9f9f9; border-radius: 4px; text-align: center;">
+                                    <label for="proj_y_mode_select" style="margin-right: 8px; font-weight: bold;">Proj:
+                                        <select id="proj_y_mode_select" onchange="set_projection_mode(this.value)">
+                                            <option value="max" selected>Max</option>
+                                            <option value="mean">Mean</option>
+                                        </select>
+                                    </label>
                                     <span id="proj_y_noise_level_display" style="font-weight: bold;">Proj Y Noise:
                                         -</span>
                                     <button onclick="estimate_proj_y_noise()">Estimate Noise</button>
@@ -905,9 +923,9 @@
                 <!-- Section 3: Projected 2D View (x-Projection, sum over direct) -->
                 <div id="container_projection_x_view"
                     style="width: 98%; box-sizing: border-box; border: 2px solid #e9c46a; padding: 10px; border-radius: 12px; background: #fff; box-shadow: 0 4px 15px rgba(0,0,0,0.1); display: none;">
-                    <h2
+                    <h2 id="proj_x_title"
                         style="text-align: center; margin-top: 0; color: #264653; border-bottom: 2px solid #2a9d8f; padding-bottom: 10px;">
-                        x-Projection (Averaged) View</h2>
+                        x-Projection (Max) View</h2>
 
                     <div
                         style="display: flex; flex-direction: row; gap: 20px; justify-content: center; align-items: flex-start;">
@@ -927,6 +945,12 @@
 
                                 <div id="proj_x_contour_controls"
                                     style="width: 100%; margin-bottom: 15px; padding: 10px; border: 1px solid #ccc; background: #f9f9f9; border-radius: 4px; text-align: center;">
+                                    <label for="proj_x_mode_select" style="margin-right: 8px; font-weight: bold;">Proj:
+                                        <select id="proj_x_mode_select" onchange="set_projection_mode(this.value)">
+                                            <option value="max" selected>Max</option>
+                                            <option value="mean">Mean</option>
+                                        </select>
+                                    </label>
                                     <span id="proj_x_noise_level_display" style="font-weight: bold;">Proj. X Noise:
                                         -</span>
                                     <button onclick="estimate_proj_x_noise()">Estimate Noise</button>
@@ -1093,7 +1117,7 @@
 
             <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.22.0/dist/tf.min.js"></script>
             <script type="text/javascript" src="js/tfjs_infer_full_pipeline.js?v=20261029_2"></script>
-            <script type="text/javascript" src="js/3d.js?v=20261214_3"></script>
+            <script type="text/javascript" src="js/3d.js?v=20261214_4"></script>
         </div>
 </body>
 

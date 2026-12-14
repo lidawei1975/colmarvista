@@ -280,6 +280,8 @@ var main_plot_proj_x = null;
 var spectrum_proj_x = null;
 var theoretical_spectrum_proj_x = null;
 
+var projection_mode = 'max';
+
 var global_3d_noise = 0.0;
 var show_peak_symbols = true;
 
@@ -9966,15 +9968,217 @@ function render_to_plot(plot, spectra_list) {
 }
 
 /**
+ * Gets the active 2D projection mode ('max' or 'mean').
+ *
+ * @returns {'max'|'mean'}
+ */
+function get_projection_mode() {
+    const sel = document.getElementById('proj_mode_select');
+    if (sel && (sel.value === 'max' || sel.value === 'mean')) {
+        projection_mode = sel.value;
+    }
+    return projection_mode;
+}
+
+/**
+ * Synchronizes all projection mode selectors and section titles in the UI.
+ *
+ * @param {'max'|'mean'} mode
+ */
+function update_projection_mode_ui(mode) {
+    ['proj_mode_select', 'proj_z_mode_select', 'proj_y_mode_select', 'proj_x_mode_select'].forEach(id => {
+        const el = document.getElementById(id);
+        if (el) el.value = mode;
+    });
+    const modeLabel = mode === 'mean' ? 'Mean' : 'Max';
+    const titleMap = {
+        proj_z_title: `z-Projection (${modeLabel}) View`,
+        proj_y_title: `y-Projection (${modeLabel}) View`,
+        proj_x_title: `x-Projection (${modeLabel}) View`
+    };
+    Object.entries(titleMap).forEach(([id, text]) => {
+        const el = document.getElementById(id);
+        if (el) el.textContent = text;
+    });
+}
+
+/**
+ * Sets the 2D projection mode ('max' or 'mean') and regenerates projections if loaded.
+ *
+ * @param {'max'|'mean'} mode
+ */
+function set_projection_mode(mode) {
+    const normalized = (mode === 'mean') ? 'mean' : 'max';
+    projection_mode = normalized;
+    update_projection_mode_ui(normalized);
+
+    if (spectra_3d && spectra_3d.length > 0) {
+        const c1 = document.getElementById('container_projection_view');
+        const c2 = document.getElementById('container_projection_y_view');
+        const c3 = document.getElementById('container_projection_x_view');
+        const isVisible = (c1 && c1.style.display !== 'none') ||
+            (c2 && c2.style.display !== 'none') ||
+            (c3 && c3.style.display !== 'none');
+        if (spectrum_proj || isVisible) {
+            generate_projection_spectrum();
+        }
+    }
+}
+
+/**
+ * Computes 2D projection arrays ('max' by largest absolute value preserving sign, or 'mean')
+ * from a 3D stack of 2D slices.
+ *
+ * @param {Array<object>} slices - Array of 2D slice spectrum objects
+ * @param {'x'|'y'|'z'} axis - Axis to collapse
+ * @param {number} nx - Direct dimension length
+ * @param {number} ny - Indirect 1 dimension length
+ * @param {'max'|'mean'} mode - Projection aggregation mode
+ * @param {boolean} include_ri - Whether to also project raw_data_ri
+ * @returns {{ raw: Float32Array, raw_ri: Float32Array|null }}
+ */
+function compute_2d_projection_arrays(slices, axis, nx, ny, mode, include_ri) {
+    const nz = slices ? slices.length : 0;
+    const isMax = mode !== 'mean';
+
+    if (axis === 'z') {
+        const len = nx * ny;
+        const raw = new Float32Array(len);
+        const raw_ri = include_ri ? new Float32Array(len) : null;
+        if (nx <= 0 || ny <= 0 || nz <= 0) return { raw, raw_ri };
+
+        let firstValid = true;
+        let validCount = 0;
+
+        for (let z = 0; z < nz; z++) {
+            const slice = slices[z];
+            const slice_data = slice && slice.raw_data;
+            if (!slice_data || slice_data.length !== len) continue;
+            const slice_ri = include_ri ? slice.raw_data_ri : null;
+            validCount++;
+
+            if (isMax) {
+                for (let i = 0; i < len; i++) {
+                    const v = slice_data[i];
+                    if (firstValid || Math.abs(v) > Math.abs(raw[i])) {
+                        raw[i] = v;
+                        if (raw_ri && slice_ri) raw_ri[i] = slice_ri[i];
+                    }
+                }
+                firstValid = false;
+            } else {
+                for (let i = 0; i < len; i++) {
+                    raw[i] += slice_data[i];
+                }
+                if (raw_ri && slice_ri) {
+                    for (let i = 0; i < len; i++) {
+                        raw_ri[i] += slice_ri[i];
+                    }
+                }
+            }
+        }
+        if (!isMax && validCount > 0) {
+            for (let i = 0; i < len; i++) {
+                raw[i] /= validCount;
+                if (raw_ri) raw_ri[i] /= validCount;
+            }
+        }
+        return { raw, raw_ri };
+    }
+
+    if (axis === 'y') {
+        const raw = new Float32Array(nx * nz);
+        const raw_ri = include_ri ? new Float32Array(nx * nz) : null;
+        if (nx <= 0 || ny <= 0 || nz <= 0) return { raw, raw_ri };
+
+        for (let z = 0; z < nz; z++) {
+            const slice = slices[z];
+            const slice_data = slice && slice.raw_data;
+            if (!slice_data || slice_data.length !== nx * ny) continue;
+            const slice_ri = include_ri ? slice.raw_data_ri : null;
+            const dstRow = z * nx;
+
+            if (isMax) {
+                for (let x = 0; x < nx; x++) {
+                    let best = slice_data[x];
+                    let bestRi = (raw_ri && slice_ri) ? slice_ri[x] : 0;
+                    for (let y = 1; y < ny; y++) {
+                        const srcIdx = y * nx + x;
+                        const v = slice_data[srcIdx];
+                        if (Math.abs(v) > Math.abs(best)) {
+                            best = v;
+                            if (raw_ri && slice_ri) bestRi = slice_ri[srcIdx];
+                        }
+                    }
+                    raw[dstRow + x] = best;
+                    if (raw_ri) raw_ri[dstRow + x] = bestRi;
+                }
+            } else {
+                for (let y = 0; y < ny; y++) {
+                    const srcRow = y * nx;
+                    for (let x = 0; x < nx; x++) {
+                        raw[dstRow + x] += slice_data[srcRow + x];
+                        if (raw_ri && slice_ri) raw_ri[dstRow + x] += slice_ri[srcRow + x];
+                    }
+                }
+            }
+        }
+        if (!isMax && ny > 0) {
+            for (let i = 0; i < nx * nz; i++) {
+                raw[i] /= ny;
+                if (raw_ri) raw_ri[i] /= ny;
+            }
+        }
+        return { raw, raw_ri };
+    }
+
+    // axis === 'x'
+    const raw = new Float32Array(ny * nz);
+    if (nx <= 0 || ny <= 0 || nz <= 0) return { raw, raw_ri: null };
+
+    for (let z = 0; z < nz; z++) {
+        const slice = slices[z];
+        const slice_data = slice && slice.raw_data;
+        if (!slice_data || slice_data.length !== nx * ny) continue;
+        const dstRow = z * ny;
+
+        for (let y = 0; y < ny; y++) {
+            const srcRow = y * nx;
+            if (isMax) {
+                let best = slice_data[srcRow];
+                for (let x = 1; x < nx; x++) {
+                    const v = slice_data[srcRow + x];
+                    if (Math.abs(v) > Math.abs(best)) {
+                        best = v;
+                    }
+                }
+                raw[dstRow + y] = best;
+            } else {
+                let sum = 0;
+                for (let x = 0; x < nx; x++) {
+                    sum += slice_data[srcRow + x];
+                }
+                raw[dstRow + y] = sum / nx;
+            }
+        }
+    }
+    return { raw, raw_ri: null };
+}
+
+/**
  * Generates projection spectrum.
  */
 function generate_projection_spectrum() {
     if (!spectra_3d || spectra_3d.length === 0) return;
 
+    const mode = get_projection_mode();
+    update_projection_mode_ui(mode);
+
     let s0 = spectra_3d[0];
     let nx = s0.n_direct;
     let ny = s0.n_indirect;
     let nz = spectra_3d.length;
+    let has_ri = spectra_3d.every(s => s.raw_data_ri && s.raw_data_ri.length > 0);
 
     let spec = new spectrum();
     spec.n_direct = nx;
@@ -9984,31 +10188,10 @@ function generate_projection_spectrum() {
     spec.y_ppm_start = s0.y_ppm_start;
     spec.y_ppm_step = s0.y_ppm_step;
 
-    let raw = new Float32Array(nx * ny);
-    let has_ri = spectra_3d.every(s => s.raw_data_ri && s.raw_data_ri.length > 0);
-    let raw_ri = has_ri ? new Float32Array(nx * ny) : null;
-
-    for (let z = 0; z < nz; z++) {
-        let slice = spectra_3d[z];
-        let slice_data = slice.raw_data;
-        if (slice_data && slice_data.length === nx * ny) {
-            for (let i = 0; i < nx * ny; i++) {
-                raw[i] += slice_data[i];
-            }
-        }
-        if (has_ri) {
-            let slice_ri = slice.raw_data_ri;
-            for (let i = 0; i < nx * ny; i++) {
-                raw_ri[i] += slice_ri[i];
-            }
-        }
-    }
-    for (let i = 0; i < nx * ny; i++) {
-        raw[i] /= nz;
-        if (has_ri) raw_ri[i] /= nz;
-    }
+    let projZ = compute_2d_projection_arrays(spectra_3d, 'z', nx, ny, mode, has_ri);
+    let raw = projZ.raw;
     spec.raw_data = raw;
-    if (has_ri) spec.raw_data_ri = raw_ri;
+    if (has_ri && projZ.raw_ri) spec.raw_data_ri = projZ.raw_ri;
 
     // Estimate noise level for the projected 2D spectrum separately
     spec.noise_level = mathTool.estimate_noise_level(nx, ny, raw);
@@ -10035,26 +10218,10 @@ function generate_projection_spectrum() {
     specY.y_ppm_start = s0.z_ppm_start;
     specY.y_ppm_step = s0.z_ppm_step;
 
-    let rawY = new Float32Array(nx * nz);
-    let rawY_ri = has_ri ? new Float32Array(nx * nz) : null;
-
-    for (let z = 0; z < nz; z++) {
-        let slice = spectra_3d[z];
-        let slice_data = slice.raw_data;
-        let slice_ri = has_ri ? slice.raw_data_ri : null;
-        for (let y = 0; y < ny; y++) {
-            for (let x = 0; x < nx; x++) {
-                rawY[z * nx + x] += slice_data[y * nx + x];
-                if (has_ri) rawY_ri[z * nx + x] += slice_ri[y * nx + x];
-            }
-        }
-    }
-    for (let i = 0; i < nx * nz; i++) {
-        rawY[i] /= ny;
-        if (has_ri) rawY_ri[i] /= ny;
-    }
+    let projY = compute_2d_projection_arrays(spectra_3d, 'y', nx, ny, mode, has_ri);
+    let rawY = projY.raw;
     specY.raw_data = rawY;
-    if (has_ri) specY.raw_data_ri = rawY_ri;
+    if (has_ri && projY.raw_ri) specY.raw_data_ri = projY.raw_ri;
 
     specY.noise_level = mathTool.estimate_noise_level(nx, nz, rawY);
     adjust_proj_noise(specY, "proj_y_noise_level_display");
@@ -10080,20 +10247,8 @@ function generate_projection_spectrum() {
     specX.y_ppm_start = s0.z_ppm_start;
     specX.y_ppm_step = s0.z_ppm_step;
 
-    let rawX = new Float32Array(ny * nz);
-    for (let z = 0; z < nz; z++) {
-        let slice = spectra_3d[z];
-        let slice_data = slice.raw_data;
-        if (slice_data && slice_data.length === nx * ny) {
-            for (let y = 0; y < ny; y++) {
-                let sum = 0;
-                for (let x = 0; x < nx; x++) {
-                    sum += slice_data[y * nx + x];
-                }
-                rawX[z * ny + y] = sum / nx;
-            }
-        }
-    }
+    let projX = compute_2d_projection_arrays(spectra_3d, 'x', nx, ny, mode, false);
+    let rawX = projX.raw;
     specX.raw_data = rawX;
     specX.noise_level = mathTool.estimate_noise_level(ny, nz, rawX);
     adjust_proj_noise(specX, "proj_x_noise_level_display");
@@ -10121,19 +10276,7 @@ function generate_projection_spectrum() {
         spec_theo.y_ppm_start = st0.y_ppm_start;
         spec_theo.y_ppm_step = st0.y_ppm_step;
 
-        let raw_theo = new Float32Array(nx * ny);
-        for (let z = 0; z < theoretical_spectra_3d.length; z++) {
-            let slice_data = theoretical_spectra_3d[z].raw_data;
-            if (slice_data && slice_data.length === nx * ny) {
-                for (let i = 0; i < nx * ny; i++) {
-                    raw_theo[i] += slice_data[i];
-                }
-            }
-        }
-        for (let i = 0; i < nx * ny; i++) {
-            raw_theo[i] /= theoretical_spectra_3d.length;
-        }
-        spec_theo.raw_data = raw_theo;
+        spec_theo.raw_data = compute_2d_projection_arrays(theoretical_spectra_3d, 'z', nx, ny, mode, false).raw;
         spec_theo.noise_level = spec.noise_level;
         spec_theo.levels = spec.levels;
         spec_theo.negative_levels = spec.negative_levels;
@@ -10147,25 +10290,13 @@ function generate_projection_spectrum() {
         // Theoretical Y-Projection
         let spec_theo_y = new spectrum();
         spec_theo_y.n_direct = nx;
-        spec_theo_y.n_indirect = nz;
+        spec_theo_y.n_indirect = theoretical_spectra_3d.length;
         spec_theo_y.x_ppm_start = st0.x_ppm_start;
         spec_theo_y.x_ppm_step = st0.x_ppm_step;
         spec_theo_y.y_ppm_start = st0.z_ppm_start;
         spec_theo_y.y_ppm_step = st0.z_ppm_step;
 
-        let raw_theo_y = new Float32Array(nx * nz);
-        for (let z = 0; z < theoretical_spectra_3d.length; z++) {
-            let slice_data = theoretical_spectra_3d[z].raw_data;
-            for (let y = 0; y < ny; y++) {
-                for (let x = 0; x < nx; x++) {
-                    raw_theo_y[z * nx + x] += slice_data[y * nx + x];
-                }
-            }
-        }
-        for (let i = 0; i < nx * nz; i++) {
-            raw_theo_y[i] /= ny;
-        }
-        spec_theo_y.raw_data = raw_theo_y;
+        spec_theo_y.raw_data = compute_2d_projection_arrays(theoretical_spectra_3d, 'y', nx, ny, mode, false).raw;
         spec_theo_y.noise_level = specY.noise_level;
         spec_theo_y.levels = specY.levels;
         spec_theo_y.negative_levels = specY.negative_levels;
@@ -10179,24 +10310,13 @@ function generate_projection_spectrum() {
         // Theoretical X-Projection
         let spec_theo_x = new spectrum();
         spec_theo_x.n_direct = ny;
-        spec_theo_x.n_indirect = nz;
+        spec_theo_x.n_indirect = theoretical_spectra_3d.length;
         spec_theo_x.x_ppm_start = st0.y_ppm_start;
         spec_theo_x.x_ppm_step = st0.y_ppm_step;
         spec_theo_x.y_ppm_start = st0.z_ppm_start;
         spec_theo_x.y_ppm_step = st0.z_ppm_step;
 
-        let raw_theo_x = new Float32Array(ny * nz);
-        for (let z = 0; z < theoretical_spectra_3d.length; z++) {
-            let slice_data = theoretical_spectra_3d[z].raw_data;
-            for (let y = 0; y < ny; y++) {
-                let sum = 0;
-                for (let x = 0; x < nx; x++) {
-                    sum += slice_data[y * nx + x];
-                }
-                raw_theo_x[z * ny + y] = sum / nx;
-            }
-        }
-        spec_theo_x.raw_data = raw_theo_x;
+        spec_theo_x.raw_data = compute_2d_projection_arrays(theoretical_spectra_3d, 'x', nx, ny, mode, false).raw;
         spec_theo_x.noise_level = specX.noise_level;
         spec_theo_x.levels = specX.levels;
         spec_theo_x.negative_levels = specX.negative_levels;

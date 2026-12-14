@@ -44,6 +44,17 @@
         .then(response => response.text())
         .then(data => {
             document.getElementById('navbar-placeholder').innerHTML = data;
+            if (!window.colmar1dSwitchUiMode && !window.colmarSwitchUiMode) {
+                const cb = document.getElementById('navbar_windows_ui_checkbox');
+                const lbl = document.getElementById('navbar_windows_ui_label');
+                if (cb) { cb.checked = false; cb.disabled = true; }
+                if (lbl) {
+                    lbl.style.color = '#888';
+                    lbl.style.opacity = '0.55';
+                    lbl.style.cursor = 'not-allowed';
+                    lbl.title = 'Windows UI is not available on this page.';
+                }
+            }
         });
 </script>
 
