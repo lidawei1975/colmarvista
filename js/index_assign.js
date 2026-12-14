@@ -3906,7 +3906,7 @@ var mathTool = new ldwmath();
     document.addEventListener('DOMContentLoaded', () => {
         if (typeof $ !== 'undefined' && $('#navbar-placeholder').length) {
             $('#navbar-placeholder').load('navbar.html', () => {
-                if (!global.colmar1dSwitchUiMode && !global.colmarSwitchUiMode) {
+                if (!global.colmar1dSwitchUiMode && !global.colmarSwitchUiMode && !global.colmar2d3dSwitchUiMode) {
                     const cb = document.getElementById('navbar_windows_ui_checkbox');
                     const lbl = document.getElementById('navbar_windows_ui_label');
                     if (cb) { cb.checked = false; cb.disabled = true; }

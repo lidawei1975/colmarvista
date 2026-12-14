@@ -2803,7 +2803,7 @@ document.addEventListener('DOMContentLoaded', function () {
 
     // Load navbar
     $("#navbar-placeholder").load("navbar.html", function () {
-        if (!window.colmar1dSwitchUiMode && !window.colmarSwitchUiMode) {
+        if (!window.colmar1dSwitchUiMode && !window.colmarSwitchUiMode && !window.colmar2d3dSwitchUiMode) {
             const cb = document.getElementById("navbar_windows_ui_checkbox");
             const lbl = document.getElementById("navbar_windows_ui_label");
             if (cb) { cb.checked = false; cb.disabled = true; }

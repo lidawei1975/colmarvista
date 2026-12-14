@@ -45,13 +45,13 @@ var n_contour_points = 0;
 $(document).ready(function () {
 
 
-    fetch('navbar.html')
+    fetch('navbar.html?v=20261214_1')
         .then(response => response.text())
         .then(data => {
             document.getElementById('navbar-placeholder').innerHTML = data;
-            if (!window.colmar1dSwitchUiMode && !window.colmarSwitchUiMode) {
-                const cb = document.getElementById('navbar_windows_ui_checkbox');
-                const lbl = document.getElementById('navbar_windows_ui_label');
+            const cb = document.getElementById('navbar_windows_ui_checkbox');
+            const lbl = document.getElementById('navbar_windows_ui_label');
+            if (!window.colmar1dSwitchUiMode && !window.colmarSwitchUiMode && !window.colmar2d3dSwitchUiMode) {
                 if (cb) { cb.checked = false; cb.disabled = true; }
                 if (lbl) {
                     lbl.style.color = '#888';
@@ -59,6 +59,8 @@ $(document).ready(function () {
                     lbl.style.cursor = 'not-allowed';
                     lbl.title = 'Windows UI is not available on this page.';
                 }
+            } else if (cb && typeof window.colmar2d3dIsWindowsUiActive === 'function') {
+                cb.checked = Boolean(window.colmar2d3dIsWindowsUiActive());
             }
         });
 
@@ -70,9 +72,27 @@ $(document).ready(function () {
     document.getElementById('ft2_file_form').addEventListener('submit', function (e) {
         e.preventDefault();
         var file = document.getElementById('userfile').files[0];
+        if (!file) {
+            alert("Please select a .ft2 spectrum file first.");
+            return;
+        }
+        document.dispatchEvent(new CustomEvent('colmar:2d3d-processing-started', {
+            bubbles: true,
+            detail: { filename: file.name }
+        }));
         var reader = new FileReader();
         reader.onload = function (e) {
-            var spe = process_ft_file(e.target.result, "test.ft2", 0);
+            var spe = process_ft_file(e.target.result, file.name || "test.ft2", 0);
+            if (spe.error) {
+                document.getElementById("contour_message").innerText = spe.error;
+                document.dispatchEvent(new CustomEvent('colmar:2d3d-processing-error', {
+                    bubbles: true,
+                    detail: { error: spe.error }
+                }));
+                return;
+            }
+
+            close_current_plot();
 
             /**
              * Rescale spe.raw_data to [0,250], using spe.spectral_max and spe.spectral_min
@@ -345,13 +365,23 @@ my_contour_worker.onmessage = (e) => {
         }
 
 
-        /**
-         * Resize container to default 900X900 first
-         */
-        document.getElementById('canvas_container').style.width = "900px";
-        document.getElementById('canvas_container').style.height = "900px";
+        const container = document.getElementById('canvas_container');
+        const isWindowsUi = document.documentElement.classList.contains('windows-ui-2d3d');
+        if (!isWindowsUi) {
+            container.style.width = "900px";
+            container.style.height = "900px";
+        } else {
+            container.style.width = "";
+            container.style.height = "";
+        }
         main_plot = new webgl_contour_plot_3d('canvas1', coordinates, normals, colors, workerResult.n_direct, workerResult.n_indirect, workerResult.plot_type_int);
-        resize_main_plot(document.getElementById('canvas_container').clientWidth, document.getElementById('canvas_container').clientHeight);
+        main_plot.rotation_x = Number(document.getElementById('rotation_x').value);
+        main_plot.rotation_z = Number(document.getElementById('rotation_z').value);
+        main_plot.scale_y = Number(document.getElementById('scale_y').value);
+        main_plot.scale_z = Number(document.getElementById('scale_z').value);
+        main_plot.light_tilt = Number(document.getElementById('light_tilt').value);
+        main_plot.light_orientation = Number(document.getElementById('light_orientation').value);
+        resize_main_plot(container.clientWidth, container.clientHeight);
 
         /**
          * After first draw, need to resize to set correct viewport
@@ -361,34 +391,44 @@ my_contour_worker.onmessage = (e) => {
 
         document.getElementById("contour_message").innerText = "";
 
-        document.getElementById("file_area").style.display = "none";
+        if (!isWindowsUi) {
+            document.getElementById("file_area").style.display = "none";
+        }
+        document.dispatchEvent(new CustomEvent('colmar:2d3d-plot-ready', { bubbles: true }));
 
     }
 }
 
 
 function create_event_listener() {
+    if (create_event_listener._bound) return;
+    create_event_listener._bound = true;
+
     /**
  * Add event listener for range sliders rotation_x, rotation_y, rotation_z
  */
     document.getElementById('rotation_x').addEventListener('input', function () {
-        main_plot.rotation_x = this.value;
+        if (!main_plot) return;
+        main_plot.rotation_x = Number(this.value);
         main_plot.drawScene();
     });
 
     document.getElementById('rotation_z').addEventListener('input', function () {
-        main_plot.rotation_z = this.value;
+        if (!main_plot) return;
+        main_plot.rotation_z = Number(this.value);
         main_plot.drawScene();
     });
 
     document.getElementById('scale_y').addEventListener('input', function () {
-        main_plot.scale_y = this.value;
+        if (!main_plot) return;
+        main_plot.scale_y = Number(this.value);
         main_plot.drawScene();
     });
 
 
     document.getElementById('scale_z').addEventListener('input', function () {
-        main_plot.scale_z = this.value;
+        if (!main_plot) return;
+        main_plot.scale_z = Number(this.value);
         main_plot.drawScene();
     });
 
@@ -397,13 +437,14 @@ function create_event_listener() {
      * Drag event listener for canvas1
      */
     document.getElementById('canvas1').addEventListener('mousedown', function (e) {
+        if (!main_plot) return;
         main_plot.dragging = true;
         main_plot.lastX = e.offsetX;
         main_plot.lastY = e.offsetY;
     });
 
     document.getElementById('canvas1').addEventListener('mousemove', function (e) {
-        if (main_plot.dragging) {
+        if (main_plot && main_plot.dragging) {
             let dx = e.offsetX - main_plot.lastX;
             let dy = e.offsetY - main_plot.lastY;
             main_plot.lastX = e.offsetX;
@@ -415,8 +456,8 @@ function create_event_listener() {
         }
     });
 
-    document.getElementById('canvas1').addEventListener('mouseup', function (e) {
-        main_plot.dragging = false;
+    window.addEventListener('mouseup', function () {
+        if (main_plot) main_plot.dragging = false;
     });
 
     /**
@@ -424,6 +465,8 @@ function create_event_listener() {
      * main_plot.fov is the field of view of the camera, min: 0.05, max: 5
      */
     document.getElementById('canvas1').addEventListener('wheel', function (e) {
+        if (!main_plot) return;
+        e.preventDefault();
         let delta = e.deltaY;
         if (delta > 0) {
             main_plot.fov *= 1.1;
@@ -437,7 +480,7 @@ function create_event_listener() {
             main_plot.fov = 5;
         }
         main_plot.drawScene();
-    });
+    }, { passive: false });
 
 
 
@@ -445,17 +488,20 @@ function create_event_listener() {
      * Add event listener for light_tilt and light_orientation
      */
     document.getElementById('light_tilt').addEventListener('input', function () {
-        main_plot.light_tilt = this.value;
+        if (!main_plot) return;
+        main_plot.light_tilt = Number(this.value);
         main_plot.drawScene();
     });
 
     document.getElementById('light_orientation').addEventListener('input', function () {
-        main_plot.light_orientation = this.value;
+        if (!main_plot) return;
+        main_plot.light_orientation = Number(this.value);
         main_plot.drawScene();
     });
 }
 
 function update_color(flag) {
+    if (!main_plot || !window.colors) return;
     if (flag === 0) {
         /**
          * Get color from the color picker with id "color_surface"
@@ -493,6 +539,25 @@ function update_color(flag) {
     }
 };
 
+function close_current_plot() {
+    if (main_plot) {
+        const gl = main_plot.gl;
+        if (gl) {
+            if (main_plot.positionBuffer) gl.deleteBuffer(main_plot.positionBuffer);
+            if (main_plot.colorBuffer) gl.deleteBuffer(main_plot.colorBuffer);
+            if (main_plot.normalBuffer) gl.deleteBuffer(main_plot.normalBuffer);
+            if (main_plot.program) gl.deleteProgram(main_plot.program);
+            gl.clearColor(1, 1, 1, 1);
+            gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+        }
+        main_plot = null;
+    }
+    window.coordinates = null;
+    window.colors = null;
+    n_surface_points = 0;
+    n_contour_points = 0;
+}
+
 function process_ft_file(arrayBuffer, file_name, spectrum_type) {
 
     document.getElementById("contour_message").innerText = "Processing file " + file_name;
@@ -500,6 +565,11 @@ function process_ft_file(arrayBuffer, file_name, spectrum_type) {
     let result = new spectrum();
 
     result.spectrum_origin = spectrum_type;
+
+    if (!arrayBuffer || arrayBuffer.byteLength < 2048) {
+        result.error = "Invalid .ft2 file: header is smaller than 2048 bytes";
+        return result;
+    }
 
     result.header = new Float32Array(arrayBuffer, 0, 512);
 
@@ -516,26 +586,10 @@ function process_ft_file(arrayBuffer, file_name, spectrum_type) {
         return result;
     }
 
-    /**
-     * Datatype of the direct and indirect dimension
-     * 0: complex
-     * 1: real
-     */
-    result.datatype_direct = result.header[55];
-    result.datatype_indirect = result.header[56];
-
-    /**
-     * We only read real at this moment
-     */
-    if (result.datatype_direct !== 1 || result.datatype_indirect !== 1) {
-        result.error = "Only real data is supported";
-        return result;
-    }
-
     result.direct_ndx = result.header[24]; //must be 2
     result.indirect_ndx = result.header[25]; //must be 1 or 3
     /**
-     * direct_ndx must be 1, otherwise set error and return
+     * direct_ndx must be 2, otherwise set error and return
      */
     if (result.direct_ndx !== 2) {
         result.error = "Direct dimension must be the second dimension";
@@ -547,6 +601,24 @@ function process_ft_file(arrayBuffer, file_name, spectrum_type) {
     if (result.indirect_ndx !== 1 && result.indirect_ndx !== 3) {
         result.error = "Indirect dimension must be the first or third dimension";
         return result;
+    }
+
+    /**
+     * Datatype of the direct and indirect dimension
+     * 0: complex
+     * 1: real
+     */
+    const data_types = [
+        result.header[55],
+        result.header[56],
+        result.header[51],
+        result.header[54]
+    ];
+    result.datatype_direct = data_types[result.direct_ndx - 1];
+    result.datatype_indirect = data_types[result.indirect_ndx - 1];
+
+    if (result.datatype_direct === 0 && result.datatype_indirect === 0) {
+        result.n_indirect /= 2; //complex data along both dimensions, per nmrPipe format
     }
 
     /**
@@ -602,7 +674,34 @@ function process_ft_file(arrayBuffer, file_name, spectrum_type) {
 
     let data_size = arrayBuffer.byteLength / 4 - 512;
 
-    result.raw_data = new Float32Array(arrayBuffer, 512 * 4, data_size);
+    let data_size_per_point = 1;
+    if (result.datatype_direct === 0 && result.datatype_indirect === 0) {
+        data_size_per_point = 4;
+    } else if (result.datatype_direct === 0 || result.datatype_indirect === 0) {
+        data_size_per_point = 2;
+    }
+
+    if (data_size !== result.n_direct * result.n_indirect * data_size_per_point) {
+        result.error = "Data size does not match the size of the spectrum";
+        return result;
+    }
+
+    if (result.datatype_direct !== 0 && result.datatype_indirect !== 0) {
+        result.raw_data = new Float32Array(arrayBuffer, 512 * 4, data_size);
+    } else {
+        // Support .ft2 files containing imaginary planes by extracting only the real-real part.
+        const spectral_data = new Float32Array(arrayBuffer);
+        const row_stride = result.n_direct * data_size_per_point;
+        result.raw_data = new Float32Array(result.n_indirect * result.n_direct);
+        let current_position = 512;
+        for (let i = 0; i < result.n_indirect; i++) {
+            result.raw_data.set(
+                spectral_data.subarray(current_position, current_position + result.n_direct),
+                i * result.n_direct
+            );
+            current_position += row_stride;
+        }
+    }
 
     /**
      * Keep original file name
@@ -641,13 +740,14 @@ var plot_div_resize_observer = new ResizeObserver(entries => {
 
 function resize_main_plot(canvas_width, canvas_height) {
 
-    console.log("new width is ", canvas_width, " new height is ", canvas_height);
-
-    if (main_plot !== null) {
-        document.getElementById('canvas1').style.width = canvas_width.toString() + "px";
-        document.getElementById('canvas1').style.height = canvas_height.toString() + "px";
-        document.getElementById('canvas1').setAttribute("height", canvas_height.toString());
-        document.getElementById('canvas1').setAttribute("width", canvas_width.toString());
+    const width = Math.round(canvas_width);
+    const height = Math.round(canvas_height);
+    if (main_plot !== null && width > 0 && height > 0) {
+        const canvas = document.getElementById('canvas1');
+        canvas.style.width = width + "px";
+        canvas.style.height = height + "px";
+        canvas.setAttribute("height", String(height));
+        canvas.setAttribute("width", String(width));
         main_plot.drawScene();
     }
 
@@ -656,6 +756,10 @@ function resize_main_plot(canvas_width, canvas_height) {
 
 
 function download_figure() {
+    if (!main_plot) {
+        alert("Please load and process a .ft2 spectrum first.");
+        return;
+    }
 
     var dataUrl = main_plot.drawScene(1); //draw the scene with download flag set to 1
 

@@ -2,13 +2,723 @@
 <html lang="en">
 
 <head>
-    <title>Colmar Viewer 3D</title>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>COLMARvista 2D (3D view) - Windows UI</title>
     <link rel="shortcut icon" type="image/x-icon" href="favicon.ico">
-    <link rel="stylesheet" type="text/css" href="colmarview.css">
+    <link rel="stylesheet" type="text/css" href="colmarview.css?v=20260928_7">
+    <script>
+        (function () {
+            var mode = new URLSearchParams(window.location.search).get("ui");
+            document.documentElement.classList.add(mode === "legacy" ? "legacy-ui-mode" : "windows-ui-2d3d");
+        })();
+    </script>
+    <style>
+        :root {
+            --window-bg: #f3f6fa;
+            --panel-bg: #ffffff;
+            --bar-bg: rgba(255, 255, 255, 0.95);
+            --border: #cbd5e1;
+            --text: #1f2937;
+            --muted: #64748b;
+            --accent: #0067c0;
+            --accent-soft: #e5f1fb;
+            --shadow: 0 8px 24px rgba(15, 23, 42, 0.14);
+            --font: "Segoe UI Variable", "Segoe UI", system-ui, sans-serif;
+            --sidebar-width: 272px;
+        }
+
+        html.windows-ui-2d3d,
+        html.windows-ui-2d3d body {
+            width: 100%;
+            height: 100%;
+            min-height: 100%;
+            margin: 0;
+            overflow: hidden;
+        }
+
+        html.windows-ui-2d3d * {
+            box-sizing: border-box;
+        }
+
+        html.windows-ui-2d3d body {
+            display: flex;
+            flex-direction: column;
+            font-family: var(--font);
+            color: var(--text);
+            background: radial-gradient(circle at 50% 0%, #eef5fc 0%, #d7e3ef 100%);
+        }
+
+        /* Top bar & ribbon (matching 2D & 1D Windows UI) */
+        #app-topbar-2d3d {
+            display: none;
+            flex: 0 0 auto;
+            background: var(--bar-bg);
+            border-bottom: 1px solid var(--border);
+            box-shadow: 0 2px 8px rgba(15, 23, 42, 0.08);
+            backdrop-filter: blur(16px);
+            z-index: 20;
+        }
+
+        html.windows-ui-2d3d #app-topbar-2d3d {
+            display: block;
+        }
+
+        .two-d-3d-titlebar {
+            height: 34px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 16px;
+            padding: 0 14px;
+            border-bottom: 1px solid #e2e8f0;
+            font-size: 13px;
+        }
+
+        .two-d-3d-titlebar-left {
+            display: flex;
+            align-items: center;
+            gap: 18px;
+            min-width: 0;
+        }
+
+        .two-d-3d-brand {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            font-weight: 650;
+            white-space: nowrap;
+        }
+
+        .two-d-3d-brand-mark {
+            color: var(--accent);
+            font-size: 17px;
+        }
+
+        .two-d-3d-nav {
+            display: flex;
+            align-items: center;
+            gap: 4px;
+            overflow-x: auto;
+            white-space: nowrap;
+        }
+
+        .two-d-3d-nav a {
+            padding: 4px 7px;
+            color: #475569;
+            border-radius: 4px;
+            text-decoration: none;
+            font-size: 11px;
+        }
+
+        .two-d-3d-nav a:hover,
+        .two-d-3d-nav a.active {
+            color: #075b9e;
+            background: var(--accent-soft);
+        }
+
+        .two-d-3d-switch {
+            display: flex;
+            align-items: center;
+            gap: 7px;
+            white-space: nowrap;
+            cursor: pointer;
+            color: #475569;
+            font-size: 11px;
+        }
+
+        .two-d-3d-switch input {
+            accent-color: var(--accent);
+            cursor: pointer;
+        }
+
+        .two-d-3d-ribbon {
+            min-height: 60px;
+            display: flex;
+            align-items: stretch;
+            gap: 3px;
+            padding: 4px 6px;
+            overflow-x: auto;
+        }
+
+        .two-d-3d-ribbon-group {
+            display: flex;
+            align-items: center;
+            gap: 2px;
+            padding: 0 4px;
+            border-right: 1px solid #e2e8f0;
+        }
+
+        .two-d-3d-ribbon-group:last-child {
+            border-right: 0;
+        }
+
+        .two-d-3d-command {
+            min-width: 58px;
+            height: 46px;
+            margin: 0;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            gap: 2px;
+            padding: 3px 6px;
+            border: 1px solid transparent;
+            border-radius: 4px;
+            background: transparent;
+            color: #334155;
+            cursor: pointer;
+            font: inherit;
+            font-size: 10px;
+            white-space: nowrap;
+        }
+
+        .two-d-3d-command:hover,
+        .two-d-3d-command[aria-expanded="true"],
+        .two-d-3d-command[aria-pressed="true"] {
+            border-color: #b7d4ee;
+            background: var(--accent-soft);
+            color: #075b9e;
+        }
+
+        .two-d-3d-command:focus-visible {
+            outline: 2px solid var(--accent);
+            outline-offset: 1px;
+        }
+
+        .two-d-3d-command-icon {
+            color: var(--accent);
+            font-size: 15px;
+            line-height: 1;
+            font-weight: 600;
+        }
+
+        /* Legacy vs Windows UI visibility */
+        html.windows-ui-2d3d #navbar-placeholder,
+        html.windows-ui-2d3d #legacy_heading,
+        html.windows-ui-2d3d #contour_message {
+            display: none !important;
+        }
+
+        html:not(.windows-ui-2d3d) .windows-sidebar-header,
+        html:not(.windows-ui-2d3d) .windows-control-group-title,
+        html:not(.windows-ui-2d3d) .control-value,
+        html:not(.windows-ui-2d3d) .windows-sidebar-help,
+        html:not(.windows-ui-2d3d) .windows-panel-header,
+        html:not(.windows-ui-2d3d) #windows-2d3d-backdrop,
+        html:not(.windows-ui-2d3d) #statusbar-2d3d {
+            display: none !important;
+        }
+
+        html:not(.windows-ui-2d3d) #controls_panel {
+            text-align: center;
+        }
+
+        html:not(.windows-ui-2d3d) .control-section-group {
+            display: block;
+            margin: 4px 0;
+        }
+
+        html:not(.windows-ui-2d3d) .control-row {
+            display: inline-block;
+            margin: 2px 4px;
+        }
+
+        /* Windows workspace layout */
+        html.windows-ui-2d3d #body {
+            flex: 1 1 auto;
+            min-height: 0;
+            min-width: 0;
+            width: 100%;
+            margin: 0;
+            padding: 10px;
+            display: flex;
+            flex-direction: row;
+            align-items: stretch;
+            justify-content: stretch;
+            gap: 10px;
+            overflow: hidden;
+            font-family: var(--font);
+        }
+
+        /* Docked collapsible controls sidebar */
+        html.windows-ui-2d3d #controls_panel {
+            order: 1;
+            flex: 0 0 var(--sidebar-width);
+            width: var(--sidebar-width);
+            min-width: 0;
+            height: 100%;
+            display: flex;
+            flex-direction: column;
+            border: 1px solid var(--border);
+            border-radius: 7px;
+            background: var(--panel-bg);
+            box-shadow: var(--shadow);
+            overflow: hidden;
+        }
+
+        html.windows-ui-2d3d.windows-controls-hidden #controls_panel {
+            display: none !important;
+        }
+
+        html.windows-ui-2d3d.windows-controls-collapsed #controls_panel {
+            flex: 0 0 40px;
+            width: 40px;
+        }
+
+        .windows-sidebar-header {
+            flex: 0 0 auto;
+            padding: 8px;
+            border-bottom: 1px solid #e2e8f0;
+            background: #f8fafc;
+        }
+
+        html.windows-ui-2d3d.windows-controls-collapsed .windows-sidebar-header {
+            padding: 6px 4px;
+            border-bottom: 0;
+        }
+
+        .windows-sidebar-toggle {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            width: 100%;
+            margin: 0;
+            padding: 5px 8px;
+            border: 1px solid #cbd5e1;
+            border-radius: 4px;
+            background: #ffffff;
+            color: #334155;
+            cursor: pointer;
+            font: inherit;
+            font-size: 12px;
+            font-weight: 650;
+            text-align: left;
+        }
+
+        .windows-sidebar-toggle:hover {
+            border-color: #3182ce;
+            background: #eaf4fd;
+            color: #075b9e;
+        }
+
+        .windows-sidebar-toggle-icon {
+            display: inline-block;
+            width: 12px;
+            text-align: center;
+            font-weight: 700;
+        }
+
+        html.windows-ui-2d3d.windows-controls-collapsed .windows-sidebar-toggle {
+            justify-content: center;
+            padding: 5px 2px;
+        }
+
+        html.windows-ui-2d3d.windows-controls-collapsed .windows-sidebar-toggle-label,
+        html.windows-ui-2d3d.windows-controls-collapsed .windows-sidebar-body {
+            display: none;
+        }
+
+        .windows-sidebar-body {
+            flex: 1 1 auto;
+            min-height: 0;
+            overflow-y: auto;
+            padding: 10px 12px;
+            display: flex;
+            flex-direction: column;
+            gap: 14px;
+        }
+
+        html.windows-ui-2d3d .control-section-group {
+            display: flex;
+            flex-direction: column;
+            gap: 9px;
+            padding-bottom: 12px;
+            border-bottom: 1px solid #e2e8f0;
+        }
+
+        html.windows-ui-2d3d .control-section-group:last-of-type {
+            border-bottom: 0;
+            padding-bottom: 0;
+        }
+
+        .windows-control-group-title {
+            margin: 0;
+            font-size: 11px;
+            font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: 0.04em;
+            color: var(--muted);
+        }
+
+        html.windows-ui-2d3d .control-row {
+            display: grid;
+            grid-template-columns: minmax(0, 1fr) auto;
+            grid-template-rows: auto auto;
+            align-items: center;
+            gap: 3px 8px;
+            font-size: 12px;
+        }
+
+        html.windows-ui-2d3d .control-row label {
+            color: #334155;
+            font-weight: 500;
+        }
+
+        html.windows-ui-2d3d .control-row input[type="range"] {
+            grid-column: 1 / -1;
+            width: 100%;
+            margin: 0;
+            accent-color: var(--accent);
+            cursor: pointer;
+        }
+
+        .control-value {
+            font-size: 11px;
+            font-variant-numeric: tabular-nums;
+            color: #075b9e;
+            background: var(--accent-soft);
+            padding: 1px 6px;
+            border-radius: 999px;
+            font-weight: 600;
+        }
+
+        html.windows-ui-2d3d .control-row-color {
+            grid-template-columns: minmax(0, 1fr) auto;
+            grid-template-rows: auto;
+        }
+
+        html.windows-ui-2d3d .control-row-color input[type="color"] {
+            width: 44px;
+            height: 26px;
+            padding: 1px;
+            border: 1px solid var(--border);
+            border-radius: 4px;
+            background: #fff;
+            cursor: pointer;
+        }
+
+        html.windows-ui-2d3d .control-row-legacy-only {
+            display: none;
+        }
+
+        .windows-sidebar-help {
+            margin-top: auto;
+            padding: 9px 10px;
+            border: 1px solid #e2e8f0;
+            border-radius: 6px;
+            background: #f8fafc;
+            font-size: 11px;
+            color: var(--muted);
+            line-height: 1.4;
+        }
+
+        .windows-sidebar-help strong {
+            display: block;
+            margin-bottom: 3px;
+            color: #334155;
+        }
+
+        .windows-sidebar-help p {
+            margin: 0;
+        }
+
+        /* Main 3D plot stage */
+        html.windows-ui-2d3d #canvas_stage {
+            order: 2;
+            position: relative;
+            flex: 1 1 auto;
+            min-width: 0;
+            min-height: 0;
+            height: 100%;
+            display: flex;
+            flex-direction: column;
+            border: 1px solid var(--border);
+            border-radius: 7px;
+            background: var(--panel-bg);
+            box-shadow: var(--shadow);
+            overflow: hidden;
+        }
+
+        html.windows-ui-2d3d #canvas_container {
+            width: 100% !important;
+            height: 100% !important;
+            min-width: 0 !important;
+            min-height: 0 !important;
+            flex: 1 1 auto;
+            margin: 0 !important;
+            padding: 0 !important;
+            border: 0 !important;
+            border-radius: 0 !important;
+            resize: none !important;
+            overflow: hidden !important;
+            background: #ffffff;
+        }
+
+        html.windows-ui-2d3d #canvas1 {
+            display: block;
+            width: 100%;
+            height: 100%;
+            cursor: grab;
+        }
+
+        html.windows-ui-2d3d #canvas1:active {
+            cursor: grabbing;
+        }
+
+        /* Modal dialog for Load FT2 & 3D options */
+        #windows-2d3d-backdrop {
+            display: none;
+            position: fixed;
+            inset: 0;
+            background: rgba(15, 23, 42, 0.38);
+            z-index: 10001;
+        }
+
+        html.windows-ui-2d3d.windows-2d3d-file-open #windows-2d3d-backdrop {
+            display: block;
+        }
+
+        html.windows-ui-2d3d #file_area {
+            display: none !important;
+            position: fixed !important;
+            top: 50% !important;
+            left: 50% !important;
+            transform: translate(-50%, -50%) !important;
+            width: min(560px, calc(100vw - 32px)) !important;
+            max-width: calc(100vw - 32px) !important;
+            max-height: calc(100vh - 48px) !important;
+            overflow: auto !important;
+            margin: 0 !important;
+            padding: 16px !important;
+            border: 1px solid #94a3b8 !important;
+            border-radius: 7px !important;
+            background: #ffffff !important;
+            box-shadow: 0 16px 48px rgba(15, 23, 42, 0.28) !important;
+            font-family: var(--font) !important;
+            font-size: 13px;
+            z-index: 10002 !important;
+        }
+
+        html.windows-ui-2d3d #file_area.windows-2d3d-panel-open {
+            display: block !important;
+        }
+
+        html.windows-ui-2d3d #file_area > h4 {
+            display: none;
+        }
+
+        .windows-panel-header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 12px;
+            margin: -4px 0 12px;
+            padding-bottom: 10px;
+            border-bottom: 1px solid #e2e8f0;
+            font-size: 14px;
+            font-weight: 650;
+            color: #1e293b;
+        }
+
+        .windows-close-btn {
+            margin: 0;
+            padding: 4px 10px;
+            border: 1px solid #cbd5e1;
+            border-radius: 4px;
+            background: #f8fafc;
+            color: #334155;
+            cursor: pointer;
+            font: inherit;
+            font-size: 12px;
+        }
+
+        .windows-close-btn:hover {
+            border-color: #3182ce;
+            background: #eaf4fd;
+            color: #075b9e;
+        }
+
+        html.windows-ui-2d3d #ft2_file_form {
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+        }
+
+        html.windows-ui-2d3d .ft2-file-row {
+            display: flex;
+            flex-direction: column;
+            gap: 6px;
+            padding: 10px;
+            border: 1px dashed #cbd5e1;
+            border-radius: 6px;
+            background: #f8fafc;
+        }
+
+        html.windows-ui-2d3d .ft2-file-row label {
+            font-weight: 600;
+            color: #334155;
+        }
+
+        html.windows-ui-2d3d .ft2-options-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+            gap: 10px;
+        }
+
+        html.windows-ui-2d3d #file_area fieldset {
+            margin: 0;
+            padding: 10px 12px;
+            border: 1px solid #cbd5e1;
+            border-radius: 6px;
+            background: #ffffff;
+        }
+
+        html.windows-ui-2d3d #file_area fieldset legend {
+            padding: 0 4px;
+            font-weight: 600;
+            color: #1e293b;
+        }
+
+        html.windows-ui-2d3d #file_area fieldset br {
+            display: none;
+        }
+
+        html.windows-ui-2d3d #file_area fieldset label {
+            display: inline-block;
+            margin: 3px 0;
+            cursor: pointer;
+        }
+
+        html.windows-ui-2d3d .ft2-option-line {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            margin: 4px 0;
+        }
+
+        html.windows-ui-2d3d #file_area form > br {
+            display: none;
+        }
+
+        html.windows-ui-2d3d #button_ft2_process {
+            align-self: flex-end;
+            margin: 4px 0 0;
+            padding: 7px 16px;
+            border: 1px solid #005a9e;
+            border-radius: 4px;
+            background: var(--accent);
+            color: #ffffff;
+            font: inherit;
+            font-size: 13px;
+            font-weight: 600;
+            cursor: pointer;
+        }
+
+        html.windows-ui-2d3d #button_ft2_process:hover {
+            background: #005a9e;
+        }
+
+        /* Status bar */
+        #statusbar-2d3d {
+            flex: 0 0 30px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 12px;
+            padding: 0 12px;
+            color: var(--muted);
+            background: rgba(255, 255, 255, 0.88);
+            border-top: 1px solid var(--border);
+            font-size: 11px;
+        }
+
+        .status-ready {
+            color: #18794e;
+            font-weight: 650;
+        }
+
+        .status-busy {
+            color: #0067c0;
+            font-weight: 650;
+        }
+
+        .status-error {
+            color: #b91c1c;
+            font-weight: 650;
+        }
+
+        .status-right {
+            display: flex;
+            gap: 14px;
+        }
+
+        @media (max-width: 720px) {
+            :root {
+                --sidebar-width: 210px;
+            }
+
+            .two-d-3d-ribbon {
+                min-height: 54px;
+            }
+
+            .two-d-3d-command {
+                min-width: 52px;
+                height: 40px;
+                font-size: 9px;
+            }
+
+            .status-right {
+                display: none;
+            }
+        }
+    </style>
 </head>
 
-
 <body>
+    <header id="app-topbar-2d3d">
+        <div class="two-d-3d-titlebar">
+            <div class="two-d-3d-titlebar-left">
+                <div class="two-d-3d-brand">
+                    <span class="two-d-3d-brand-mark">[C]</span>
+                    <span>COLMARvista 2D (3D view)</span>
+                </div>
+                <nav class="two-d-3d-nav" aria-label="COLMARvista applications">
+                    <a href="index_windows_ui.html">2D</a>
+                    <a href="index_1d.html">1D</a>
+                    <a class="active" href="index_2d_3dview.html" data-2d3d-mode="windows">2D 3D view</a>
+                    <a href="index_3d.html">3D</a>
+                    <a href="index_document.html" target="_blank" rel="noopener">Document</a>
+                    <a href="about.html">About</a>
+                    <a href="index_2d_3dview.html?ui=legacy" data-2d3d-mode="legacy">Old UI</a>
+                </nav>
+            </div>
+            <label class="two-d-3d-switch" title="Switch between the Windows-style UI and the original interface">
+                <input id="ui-mode-toggle-2d3d" type="checkbox" checked aria-label="Windows UI">
+                <span>Windows UI</span>
+            </label>
+        </div>
+        <nav class="two-d-3d-ribbon" aria-label="2D 3D view commands">
+            <div class="two-d-3d-ribbon-group">
+                <button class="two-d-3d-command" type="button" data-2d3d-command="load-ft2" aria-controls="file_area" aria-expanded="false" title="Load a .ft2 spectrum and configure 3D plot and contour options">
+                    <span class="two-d-3d-command-icon">[2D]</span><span>Load FT2</span>
+                </button>
+            </div>
+            <div class="two-d-3d-ribbon-group">
+                <button class="two-d-3d-command" type="button" data-2d3d-command="controls" aria-controls="controls_panel" aria-expanded="true" aria-pressed="true" title="Show or hide 3D view, lighting, and color controls">
+                    <span class="two-d-3d-command-icon">[C]</span><span>3D Controls</span>
+                </button>
+                <button class="two-d-3d-command" type="button" data-2d3d-command="reset-view" title="Reset camera tilt, rotation, zoom, scale, and lighting">
+                    <span class="two-d-3d-command-icon">[Z]</span><span>Reset view</span>
+                </button>
+            </div>
+            <div class="two-d-3d-ribbon-group">
+                <button class="two-d-3d-command" type="button" data-2d3d-command="download" title="Download the current 3D figure as PNG">
+                    <span class="two-d-3d-command-icon">[D]</span><span>Download figure</span>
+                </button>
+            </div>
+        </nav>
+    </header>
 
     <div id="navbar-placeholder"></div>
 
@@ -16,73 +726,129 @@
 
         <span id="contour_message"></span>
 
-        <div>
+        <div id="legacy_heading">
             <h1>2D NMR spectra viewer in 3D</h1>
         </div>
 
-        <div id="canvas_container" class="resizable" style="width: 1200px; margin: 0 auto; text-align: center;">
-            <canvas id="canvas1"></canvas>
+        <div id="canvas_stage">
+            <div id="canvas_container" class="resizable" style="width: 1200px; margin: 0 auto; text-align: center;">
+                <canvas id="canvas1"></canvas>
+            </div>
         </div>
 
-        <div style="clear: both">
-            <label for="rotation_x">Tilt</label>
-            <input type="range" id="rotation_x" min="-200" max="200" value="-45" step="1" />
-            <label for="rotation_z">Rotation</label>
-            <input type="range" id="rotation_z" min="0" max="360" value="0" step="1" />
-            <label for="scale_z">Scale Z</label>
-            <input type="range" id="scale_z" min="0.1" max="20" value="1" step="0.1" />
-            <label for="scale_y">Scale Y</label>
-            <input type="range" id="scale_y" min="0.2" max="5" value="1" step="0.1" />
-        </div>
+        <aside id="controls_panel" aria-label="3D view and style controls">
+            <div class="windows-sidebar-header">
+                <button id="button_toggle_sidebar" type="button" class="windows-sidebar-toggle" aria-expanded="true" title="Collapse 3D controls sidebar">
+                    <span class="windows-sidebar-toggle-icon">&lt;</span>
+                    <span class="windows-sidebar-toggle-label">3D Controls</span>
+                </button>
+            </div>
+            <div class="windows-sidebar-body">
+                <div class="control-section-group">
+                    <h4 class="windows-control-group-title">Camera &amp; Scale</h4>
+                    <div class="control-row">
+                        <label for="rotation_x">Tilt</label>
+                        <span class="control-value" data-value-for="rotation_x">-45&deg;</span>
+                        <input type="range" id="rotation_x" min="-200" max="200" value="-45" step="1" />
+                    </div>
+                    <div class="control-row">
+                        <label for="rotation_z">Rotation</label>
+                        <span class="control-value" data-value-for="rotation_z">0&deg;</span>
+                        <input type="range" id="rotation_z" min="0" max="360" value="0" step="1" />
+                    </div>
+                    <div class="control-row">
+                        <label for="scale_z">Scale Z</label>
+                        <span class="control-value" data-value-for="scale_z">1.0</span>
+                        <input type="range" id="scale_z" min="0.1" max="20" value="1" step="0.1" />
+                    </div>
+                    <div class="control-row">
+                        <label for="scale_y">Scale Y</label>
+                        <span class="control-value" data-value-for="scale_y">1.0</span>
+                        <input type="range" id="scale_y" min="0.2" max="5" value="1" step="0.1" />
+                    </div>
+                </div>
 
-        <div style="clear: both">
-            <label for="light_tilt">Light Angle</label>
-            <input type="range" id="light_tilt" min="-90" max="90" value="0" step="1" />
-            <label for="light_orientation">Light Orientation</label>
-            <input type="range" id="light_orientation" min="0" max="360" value="120" step="5" />
-            <br>
-            <label for="color_surface">Surface color</label>
-            <input type="color" id="color_surface" value="#ffd700" onchange="update_color(0)">
-            <label for="color_contour">Contour color</label>
-            <input type="color" id="color_contour" value="#0000ff" onchange="update_color(1)">
-            <button id="button_download" onclick="download_figure()">Download figure</button>
-            <br>
-        </div>
+                <div class="control-section-group">
+                    <h4 class="windows-control-group-title">Lighting &amp; Colors</h4>
+                    <div class="control-row">
+                        <label for="light_tilt">Light Angle</label>
+                        <span class="control-value" data-value-for="light_tilt">0&deg;</span>
+                        <input type="range" id="light_tilt" min="-90" max="90" value="0" step="1" />
+                    </div>
+                    <div class="control-row">
+                        <label for="light_orientation">Light Orientation</label>
+                        <span class="control-value" data-value-for="light_orientation">120&deg;</span>
+                        <input type="range" id="light_orientation" min="0" max="360" value="120" step="5" />
+                    </div>
+                    <div class="control-row control-row-color">
+                        <label for="color_surface">Surface color</label>
+                        <input type="color" id="color_surface" value="#ffd700" onchange="update_color(0)">
+                    </div>
+                    <div class="control-row control-row-color">
+                        <label for="color_contour">Contour color</label>
+                        <input type="color" id="color_contour" value="#0000ff" onchange="update_color(1)">
+                    </div>
+                    <div class="control-row control-row-legacy-only">
+                        <button id="button_download" onclick="download_figure()">Download figure</button>
+                    </div>
+                </div>
 
+                <div class="windows-sidebar-help">
+                    <strong>Canvas interactions</strong>
+                    <p>Drag on the 3D canvas to pan. Use the scroll wheel to zoom in or out.</p>
+                </div>
+            </div>
+        </aside>
 
         <div id="file_area" class="drop-area" style="width: 1200px;">
             <h4>Upload frequency domain spectra:</h4>
             <form id="ft2_file_form" action="" enctype="multipart/form-data">
-                <label for="userfile">Frequency domain spectral file (.ft2) </label><input type="file"
-                    id="userfile"><br>
-                <fieldset class="fieldset-auto-width">
-                    <legend>3D plot options</legend>
-                    <input type="radio" id="smooth" name="plot_type" value="smooth" checked>
-                    <label for="surface">3D surface</label>
-                    <br>
-                    <input type="radio" id="terrace" name="plot_type" value="terrace">
-                    <label for="terrace">3D terrace</label>
-                    <br>
-                    <br>
-                </fieldset>
+                <div class="ft2-file-row">
+                    <label for="userfile">Frequency domain spectral file (.ft2) </label>
+                    <input type="file" id="userfile" accept=".ft2">
+                </div>
+                <div class="ft2-options-grid">
+                    <fieldset class="fieldset-auto-width">
+                        <legend>3D plot options</legend>
+                        <div class="ft2-option-line">
+                            <input type="radio" id="smooth" name="plot_type" value="smooth" checked>
+                            <label for="smooth">3D surface</label>
+                        </div>
+                        <div class="ft2-option-line">
+                            <input type="radio" id="terrace" name="plot_type" value="terrace">
+                            <label for="terrace">3D terrace</label>
+                        </div>
+                    </fieldset>
 
-                <fieldset class="fieldset-auto-width">
-                    <legend>Contour options</legend>
-                    <input type="radio" id="Logarithmic_Linear" name="contour_type" value="Logarithmic_Linear" checked>
-                    <label for="Logarithmic_Linear">Logarithmic-linear contour</label>
-                    <br>
-                    <input type="radio" id="Logarithmic" name="contour_type" value="Logarithmic">
-                    <label for="Logarithmic">Logarithmic contour</label>
-                    <br>
-                    <input type="radio" id="Linear" name="contour_type" value="Linear">
-                    <label for="Linear">Linear contour</label>
-                </fieldset>
-                <br>
-                <input type="submit" id="button_ft2_process" value="Upload and process spectra"></br>
+                    <fieldset class="fieldset-auto-width">
+                        <legend>Contour options</legend>
+                        <div class="ft2-option-line">
+                            <input type="radio" id="Logarithmic_Linear" name="contour_type" value="Logarithmic_Linear" checked>
+                            <label for="Logarithmic_Linear">Logarithmic-linear contour</label>
+                        </div>
+                        <div class="ft2-option-line">
+                            <input type="radio" id="Logarithmic" name="contour_type" value="Logarithmic">
+                            <label for="Logarithmic">Logarithmic contour</label>
+                        </div>
+                        <div class="ft2-option-line">
+                            <input type="radio" id="Linear" name="contour_type" value="Linear">
+                            <label for="Linear">Linear contour</label>
+                        </div>
+                    </fieldset>
+                </div>
+                <input type="submit" id="button_ft2_process" value="Upload and process spectra">
             </form>
         </div>
 
     </div>
+
+    <div id="windows-2d3d-backdrop"></div>
+
+    <footer id="statusbar-2d3d">
+        <span>Workspace: <strong>2D spectrum 3D view</strong></span>
+        <span id="statusbar-message" class="status-ready">Application ready</span>
+        <span class="status-right"><span>WebGL 3D renderer</span><span>Windows UI</span></span>
+    </footer>
 
     <script src="https://ajax.googleapis.com/ajax/libs/jquery/1.8.2/jquery.min.js"></script>
     <script type="text/javascript" src="js/ldwmath.js"></script>
@@ -93,8 +859,8 @@
     <script type="text/javascript" src="js/peaks.js"></script>
     <script type="text/javascript" src="js/spectrum.js"></script>
     <script type="text/javascript" src="js/file_drop.js"></script>
-    <script type="text/javascript" src="js/index_3d.js"></script>
-    </div>
+    <script type="text/javascript" src="js/index_3d.js?v=20261214_1"></script>
+    <script type="text/javascript" src="js/2d_3dview_windows_ui.js?v=20261214_1"></script>
 </body>
 
 </html>
