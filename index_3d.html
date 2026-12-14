@@ -259,11 +259,17 @@
                         onchange="toggle_visualize_proj(this.checked)"> Visualize Proj</label>
                 <button onclick="run_auto_phase_on_loaded_spectrum()">Auto Phase</button>
                 <button id="button_flip_direct_180" onclick="flip_direct_phase_180()" title="Apply additional 180° phase along direct dimension to flip real part sign">Flip 180°</button>
+                <br>
                 <label for="input_new_peak_cutoff" style="margin-left: 10px; font-weight: bold;" title="Higher = tolerates distorted peaks. Lower = prefers finding new peaks. Range: 0.2–0.6 (Default: 0.4).">overlapping peak cutoff: </label>
                 <input type="number" id="input_new_peak_cutoff" value="0.4" step="0.01" min="0.2" max="0.6" style="width: 50px; margin-right: 10px;" title="Higher = tolerates distorted peaks. Lower = prefers finding new peaks. Range: 0.2–0.6 (Default: 0.4).">
+                <label style="margin-right: 10px; cursor: pointer;"><input type="checkbox" id="check_peak_fit_positive_only"
+                        checked> Positive peaks only</label>
+                <label style="margin-right: 10px; cursor: pointer;"><input type="checkbox" id="check_peak_fit_second_pass">
+                    Run second pass (scale3)</label>
                 <button id="button_peak_fit_3d" onclick="run_peak_fit_3d_workflow()">Peak Picking & Fitting</button>
                 <button id="button_download_peaks_list" onclick="download_fitted_peaks_list()" disabled>Download Peaks
                     List</button>
+                <button id="button_download_weak_peaks_list" onclick="download_fitted_peaks_list(true)" disabled>Download Weak Peaks</button>
                 <!-- Hidden list, used by myplot if needed, or we might not use it -->
                 <ol id="spectra_list_ol" type="1"></ol>
             </div>
@@ -1104,7 +1110,7 @@
 
             <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.22.0/dist/tf.min.js"></script>
             <script type="text/javascript" src="js/tfjs_infer_full_pipeline.js?v=20261029_2"></script>
-            <script type="text/javascript" src="js/3d.js?v=20261205_3"></script>
+            <script type="text/javascript" src="js/3d.js?v=20261214_2"></script>
         </div>
 </body>
 

@@ -403,6 +403,7 @@ function reset_3d_dataset_state(keepNuclei = false) {
     hsqc_spectra = [];
     current_slice_index = -1;
     theoretical_peaks_data = [];
+    set_weak_fitted_peaks_text(null);
     update_peaks_table_3d();
     theoretical_spectra_3d = [];
     window.master_3d_buffer = null;
@@ -996,29 +997,12 @@ async function run_peak_fit_3d_workflow() {
         append_3d_log(`[main] Posting pick_and_fit_3d job to worker with buffer size ${ft3Bytes.length} bytes...`);
         document.getElementById("webassembly_message").innerText = "Peak picking & fitting in progress (iterative fitting partitions)...";
 
-        let s0 = spectra_3d[0];
-        let noiseLevel = s0 ? (s0.noise_level || 0.0) : 0.0;
-        let scale1 = 5.5;
-        let scale2 = 3.0;
-        if (noiseLevel > 0 && s0 && s0.levels && s0.levels.length >= 2) {
-            scale1 = Math.max(5.5, s0.levels[1] / noiseLevel);
-            scale2 = Math.max(3.0, s0.levels[0] / noiseLevel / 2.0);
-        }
-
-        let newPeakCutoff = 0.4;
-        let cutoff_input = document.getElementById("input_new_peak_cutoff");
-        if (cutoff_input) {
-            newPeakCutoff = parseFloat(cutoff_input.value);
-            if (isNaN(newPeakCutoff)) newPeakCutoff = 0.4;
-        }
-
         get_or_create_web_worker_3d().postMessage({
             "#sym:webassembly_job ": "pick_and_fit_3d",
-            ft3Bytes: ft3Bytes,
-            noiseLevel: noiseLevel,
-            scale1: scale1,
-            scale2: scale2,
-            newPeakCutoff: newPeakCutoff
+            ft3Bytes,
+            positiveOnly: document.getElementById("check_peak_fit_positive_only").checked,
+            runWeakPass: document.getElementById("check_peak_fit_second_pass").checked,
+            newPeakCutoff: document.getElementById("input_new_peak_cutoff").valueAsNumber
         }, [ft3Bytes.buffer]);
 
     } catch (err) {
@@ -2944,6 +2928,7 @@ document.addEventListener('DOMContentLoaded', function () {
 var theoretical_peaks_data = []; // Store raw peak data
 var partition_bounds_data = null; // Store global partition bounds
 var fitted_peaks_text_data = null; // Store raw text of the peak list for download
+var weak_fitted_peaks_text_data = null;
 
 /**
  * Parses peak text data.
@@ -3100,6 +3085,7 @@ async function load_theoretical_peaks() {
         console.log("Loaded " + peaks.length + " theoretical peaks.");
         theoretical_peaks_data = peaks;
         fitted_peaks_text_data = text;
+        set_weak_fitted_peaks_text(null);
         update_peaks_table_3d();
         let dl_btn = document.getElementById("button_download_peaks_list");
         if (dl_btn) dl_btn.disabled = false;
@@ -8285,19 +8271,25 @@ function handle3DPeakPicked(pt, type = "Experimental") {
     update_3d_crosshairs();
 }
 
+function set_weak_fitted_peaks_text(text) {
+    weak_fitted_peaks_text_data = text;
+    document.getElementById("button_download_weak_peaks_list").disabled = !text;
+}
+
 /**
- * Downloads the current peak list as a .txt file.
+ * Downloads a fitted peak list as a .txt file.
  */
-function download_fitted_peaks_list() {
-    if (!fitted_peaks_text_data) {
+function download_fitted_peaks_list(weak = false) {
+    const peaksText = weak ? weak_fitted_peaks_text_data : fitted_peaks_text_data;
+    if (!peaksText) {
         alert("No peak list available to download.");
         return;
     }
 
-    let blob = new Blob([fitted_peaks_text_data], { type: "text/plain;charset=utf-8" });
+    let blob = new Blob([peaksText], { type: "text/plain;charset=utf-8" });
     let a = document.createElement("a");
     a.href = URL.createObjectURL(blob);
-    a.download = "peaks_list.txt";
+    a.download = weak ? "3d_fit_weak_peaks.txt" : "peaks_list.txt";
     a.click();
 }
 
@@ -8646,7 +8638,7 @@ function release_web_worker_3d() {
 
 function get_or_create_web_worker_3d() {
     if (web_worker_3d) return web_worker_3d;
-    web_worker_3d = new Worker('./js/webass_3d.js');
+    web_worker_3d = new Worker('./js/webass_3d.js?v=20261214_2');
     web_worker_3d.onmessage = handle_webass_3d_message;
     web_worker_3d.onerror = function (err) {
         console.error('[3D][worker] error', err);
@@ -9252,6 +9244,7 @@ async function handle_webass_3d_message(e) {
         if (e.data.success && e.data.resultString) {
             let resultString = e.data.resultString;
             fitted_peaks_text_data = resultString;
+            set_weak_fitted_peaks_text(e.data.weakResultString);
             let dl_btn = document.getElementById("button_download_peaks_list");
             if (dl_btn) dl_btn.disabled = false;
             let toggle_btn = document.getElementById("button_toggle_peak_symbols");

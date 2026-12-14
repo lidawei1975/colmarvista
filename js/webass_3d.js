@@ -551,36 +551,38 @@ self.onmessage = async function (event) {
     }
     else if (job === 'pick_and_fit_3d') {
         try {
-            let ft3Bytes = new Uint8Array(event.data.ft3Bytes || []);
-            const noiseLevel = typeof event.data.noiseLevel !== 'undefined' ? parseFloat(event.data.noiseLevel) : 0.0;
-            const scale1 = typeof event.data.scale1 !== 'undefined' ? parseFloat(event.data.scale1) : 5.5;
-            const scale2 = typeof event.data.scale2 !== 'undefined' ? parseFloat(event.data.scale2) : 3.0;
-            const newPeakCutoff = typeof event.data.newPeakCutoff !== 'undefined' ? parseFloat(event.data.newPeakCutoff) : 0.4;
+            let ft3Bytes = event.data.ft3Bytes instanceof Uint8Array
+                ? event.data.ft3Bytes
+                : new Uint8Array(event.data.ft3Bytes || []);
+            const positiveOnly = event.data.positiveOnly !== false;
+            const newPeakCutoff = parseFloat(event.data.newPeakCutoff);
 
             if (ft3Bytes.length === 0) {
                 throw new Error("No FT3 bytes provided for peak picking/fitting.");
             }
-            console.log('[webass_3d] pick_and_fit_3d starting, size:', ft3Bytes.length, 'noise:', noiseLevel, 'scale1:', scale1, 'scale2:', scale2, 'newPeakCutoff:', newPeakCutoff);
-            postMessage({ stdout: '[webass_3d] pick_and_fit_3d starting with cutoff ' + newPeakCutoff });
+            postMessage({ stdout: '[webass_3d] pick_and_fit_3d starting, positive-only: ' + (positiveOnly ? 'yes' : 'no') });
 
             const app = new Module.spectrum_fit_3d();
-            let resultString = "";
+            let resultString;
+            let weakResultString = null;
             try {
-                app.set_noise_scales(noiseLevel, scale1, scale2);
-                app.set_noise_level_for_nus(false);
-                app.set_new_peak_cutoff(newPeakCutoff);
-                app.set_verbose(1); //minimal verbose output (default is 2, which is more verbose)
+                // The C++ constructor supplies the CLI defaults for noise, scales and cutoff.
+                app.set_verbose(1);
+                app.set_positive_only(positiveOnly);
+                if (Number.isFinite(newPeakCutoff) && newPeakCutoff > 0) {
+                    app.set_new_peak_cutoff(newPeakCutoff);
+                }
 
                 const size = ft3Bytes.length;
                 const ptr = Module._malloc(size);
-                Module.HEAPU8.set(ft3Bytes, ptr);
-
                 let readOk = false;
                 try {
+                    Module.HEAPU8.set(ft3Bytes, ptr);
                     readOk = app.read_ft3_from_buffer_raw(ptr, size);
                 } finally {
                     Module._free(ptr);
-                    ft3Bytes = null; // Free early!
+                    ft3Bytes = null;
+                    event.data.ft3Bytes = null;
                 }
 
                 if (!readOk) {
@@ -594,18 +596,19 @@ self.onmessage = async function (event) {
                 app.partition_signal_regions(""); //empty string means no output of regions to file
 
                 postMessage({ stdout: '[webass_3d] Running iterative_fit_all_partitions...' });
-                app.iterative_fit_all_partitions(500000); //an arbitrary large number of partitions to make sure all peaks are fitted
+                app.iterative_fit_all_partitions(1000000);
 
                 resultString = app.get_fitted_peaks_string();
+                if (event.data.runWeakPass === true) {
+                    postMessage({ stdout: '[webass_3d] Running secondary Gaussian pass...' });
+                    app.run_weak_gaussian_pass();
+                    weakResultString = app.get_weak_fitted_peaks_string();
+                }
             } finally {
                 app.delete();
             }
 
-            postMessage({
-                [WEBASSEMBLY_JOB_KEY]: 'pick_and_fit_3d',
-                success: true,
-                resultString: resultString
-            });
+            postMessage({ [WEBASSEMBLY_JOB_KEY]: job, success: true, resultString, weakResultString });
         } catch (err) {
             console.error('[webass_3d] pick_and_fit_3d failed', err);
             postMessage({ [WEBASSEMBLY_JOB_KEY]: job, error: err.toString() });
