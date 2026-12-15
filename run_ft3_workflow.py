@@ -147,6 +147,13 @@ def get_peak_output_path(spec_path):
     return str(p.with_name(f"{stem}.txt"))
 
 
+def get_weak_peak_output_path(spec_path):
+    """Strips composite spectrum extensions and appends _weak.txt."""
+    p = Path(spec_path)
+    stem = get_spectrum_stem(spec_path)
+    return str(p.with_name(f"{stem}_weak.txt"))
+
+
 def get_plot_output_paths(spec_path, kind):
     """Returns dict of plot output paths based on spectrum kind ('3d' or '2d')."""
     p = Path(spec_path)
@@ -189,6 +196,18 @@ def get_3d_polarity_mode(spec_name):
             return "positive-only", tag
 
     return "positive-only", "default"
+
+
+def should_run_weak_pass_3d(spec_name):
+    """
+    Returns True for HNCA and HN(CO)CA / HNCOCA 3D spectra, which should also
+    run the secondary Gaussian pass and save <stem>_weak.txt.
+    """
+    stem = get_spectrum_stem(spec_name)
+    norm = re.sub(r"[^a-z0-9]+", "", stem.lower())
+    if any(tag in norm for tag in ("hncocacb", "cbcaconh", "hncacb", "cbcanh", "hncaca", "hncaco")):
+        return False
+    return any(tag in norm for tag in ("hncoca", "hnca"))
 
 
 def inspect_spectrum_file(file_path):
@@ -286,6 +305,7 @@ def discover_spectra_in_folder(folder_path, include_3d=True, include_2d=True, ex
             "ny": info["ny"],
             "nz": info["nz"],
             "output_txt": get_peak_output_path(p),
+            "weak_output_txt": get_weak_peak_output_path(p) if (info["kind"] == "3d" and should_run_weak_pass_3d(p.name)) else None,
             **plot_paths,
             "size_mb": p.stat().st_size / (1024 * 1024),
         }
@@ -325,6 +345,7 @@ def discover_spectra_in_folder(folder_path, include_3d=True, include_2d=True, ex
             "ny": info["ny"],
             "nz": info["nz"],
             "output_txt": get_peak_output_path(entry),
+            "weak_output_txt": get_weak_peak_output_path(entry) if (info["kind"] == "3d" and should_run_weak_pass_3d(entry.name)) else None,
             **plot_paths,
             "size_mb": entry.stat().st_size / (1024 * 1024),
         }
@@ -425,11 +446,14 @@ def count_2d_peaks(peaks_text):
 
 
 def _execute_3d_peak_fit_pass(page, timeout_seconds):
-    """Triggers a single 3D peak picking & fitting pass on the loaded page and returns (peaks_text, num_peaks)."""
+    """Triggers a single 3D peak picking & fitting pass and returns (peaks_text, num_peaks, weak_peaks_text, num_weak_peaks)."""
     page.evaluate("""() => {
         window.fitted_peaks_text_data = null;
+        window.weak_fitted_peaks_text_data = null;
         const dlBtn = document.getElementById('button_download_peaks_list');
         if (dlBtn) dlBtn.disabled = true;
+        const weakDlBtn = document.getElementById('button_download_weak_peaks_list');
+        if (weakDlBtn) weakDlBtn.disabled = true;
         if (typeof run_peak_fit_3d_workflow === 'function') {
             run_peak_fit_3d_workflow();
         } else {
@@ -464,7 +488,8 @@ def _execute_3d_peak_fit_pass(page, timeout_seconds):
         page.wait_for_timeout(1000)
 
     peaks_text = page.evaluate("() => window.fitted_peaks_text_data || ''")
-    return peaks_text, count_3d_peaks(peaks_text)
+    weak_peaks_text = page.evaluate("() => window.weak_fitted_peaks_text_data || ''")
+    return peaks_text, count_3d_peaks(peaks_text), weak_peaks_text, count_3d_peaks(weak_peaks_text)
 
 
 def process_3d_spectrum(
@@ -479,6 +504,7 @@ def process_3d_spectrum(
     hn_cutoff_end=4.5,
     hn_cutoff_dim="auto",
     positive_only=None,
+    run_weak_pass=None,
 ):
     """Loads a 3D spectrum (.ft3/.ft3.pipe/.pipe/.ucsf) in index_3d.html, picks/fits peaks, saves .txt."""
     spec_start = time.time()
@@ -489,6 +515,8 @@ def process_3d_spectrum(
     else:
         polarity_mode = "positive-only" if positive_only else "allow-negative"
         pos_reason = "override"
+    if run_weak_pass is None:
+        run_weak_pass = should_run_weak_pass_3d(spec_item["name"])
     page = context.new_page()
     dialogs = attach_page_listeners(page, "3D")
 
@@ -565,8 +593,8 @@ def process_3d_spectrum(
 
         page.wait_for_timeout(500)
 
-        # Apply HN cutoff and positive-only settings after load (preserving auto-detected axis/state unless overridden)
-        effective_hn = page.evaluate("""({ cutoffVal, hnEnabled, hnStart, hnEnd, hnDim, positiveOnly }) => {
+        # Apply HN cutoff, positive-only, and second-pass weak peak settings after load
+        effective_hn = page.evaluate("""({ cutoffVal, hnEnabled, hnStart, hnEnd, hnDim, positiveOnly, runWeakPass }) => {
             if (cutoffVal !== null && cutoffVal !== undefined) {
                 const el = document.getElementById('input_new_peak_cutoff');
                 if (el) el.value = String(cutoffVal);
@@ -575,6 +603,11 @@ def process_3d_spectrum(
             if (posCb) {
                 posCb.checked = !!positiveOnly;
                 posCb.dispatchEvent(new Event('change', { bubbles: true }));
+            }
+            const weakCb = document.getElementById('check_peak_fit_second_pass');
+            if (weakCb) {
+                weakCb.checked = !!runWeakPass;
+                weakCb.dispatchEvent(new Event('change', { bubbles: true }));
             }
             const chk = document.getElementById('check_hn_cutoff');
             const sEl = document.getElementById('input_hn_cutoff_start');
@@ -607,7 +640,8 @@ def process_3d_spectrum(
             return {
                 enabled: isChecked,
                 axis: dEl ? dEl.value : 'x',
-                positiveOnly: posCb ? !!posCb.checked : !!positiveOnly
+                positiveOnly: posCb ? !!posCb.checked : !!positiveOnly,
+                runWeakPass: weakCb ? !!weakCb.checked : !!runWeakPass
             };
         }""", {
             "cutoffVal": peak_cutoff,
@@ -616,6 +650,7 @@ def process_3d_spectrum(
             "hnEnd": hn_cutoff_end,
             "hnDim": hn_cutoff_dim,
             "positiveOnly": positive_only,
+            "runWeakPass": run_weak_pass,
         })
 
         cutoff_desc = (
@@ -628,11 +663,14 @@ def process_3d_spectrum(
             if polarity_mode == "best-polarity"
             else f", positive_only={'yes' if effective_hn.get('positiveOnly') else 'no'} ({pos_reason})"
         )
-        print(f"[3D] Running peak picking and iterative fitting (cutoff={peak_cutoff}{cutoff_desc}{pos_desc})...")
+        weak_desc = ", weak_pass=yes" if effective_hn.get("runWeakPass") else ""
+        print(f"[3D] Running peak picking and iterative fitting (cutoff={peak_cutoff}{cutoff_desc}{pos_desc}{weak_desc})...")
 
+        weak_peaks_text = ""
+        num_weak_peaks = 0
         if polarity_mode == "best-polarity":
             print("[3D] Pass 1/2: positive-only on original spectrum polarity...")
-            peaks_text_pos, num_pos = _execute_3d_peak_fit_pass(page, timeout_seconds)
+            peaks_text_pos, num_pos, weak_text_pos, num_weak_pos = _execute_3d_peak_fit_pass(page, timeout_seconds)
 
             print("[3D] Pass 2/2: flipping 180 deg and running positive-only (negative peaks)...")
             page.evaluate("""() => {
@@ -644,7 +682,7 @@ def process_3d_spectrum(
                 }
             }""")
             page.wait_for_timeout(300)
-            peaks_text_neg, num_neg = _execute_3d_peak_fit_pass(page, timeout_seconds)
+            peaks_text_neg, num_neg, weak_text_neg, num_weak_neg = _execute_3d_peak_fit_pass(page, timeout_seconds)
 
             if num_neg > num_pos:
                 print(
@@ -653,6 +691,8 @@ def process_3d_spectrum(
                 )
                 peaks_text = peaks_text_neg
                 num_peaks = num_neg
+                weak_peaks_text = weak_text_neg
+                num_weak_peaks = num_weak_neg
             else:
                 print(
                     f"[3D] Polarity comparison: original positive={num_pos} peaks, "
@@ -660,8 +700,10 @@ def process_3d_spectrum(
                 )
                 peaks_text = peaks_text_pos
                 num_peaks = num_pos
+                weak_peaks_text = weak_text_pos
+                num_weak_peaks = num_weak_pos
                 # Restore original polarity and Pass 1 peaks/theoretical volume for 3D PNG export
-                page.evaluate("""(savedPeaksText) => {
+                page.evaluate("""({ savedPeaksText, savedWeakText }) => {
                     if (typeof flip_direct_phase_180 === 'function') {
                         flip_direct_phase_180();
                     } else {
@@ -669,6 +711,11 @@ def process_3d_spectrum(
                         if (btn) btn.click();
                     }
                     window.fitted_peaks_text_data = savedPeaksText;
+                    if (typeof set_weak_fitted_peaks_text === 'function') {
+                        set_weak_fitted_peaks_text(savedWeakText || null);
+                    } else {
+                        window.weak_fitted_peaks_text_data = savedWeakText || null;
+                    }
                     const dlBtn = document.getElementById('button_download_peaks_list');
                     if (dlBtn) dlBtn.disabled = false;
                     if (typeof parse_peaks_text === 'function' && savedPeaksText) {
@@ -684,15 +731,22 @@ def process_3d_spectrum(
                             }
                         }
                     }
-                }""", peaks_text_pos)
+                }""", {"savedPeaksText": peaks_text_pos, "savedWeakText": weak_text_pos})
         else:
-            peaks_text, num_peaks = _execute_3d_peak_fit_pass(page, timeout_seconds)
+            peaks_text, num_peaks, weak_peaks_text, num_weak_peaks = _execute_3d_peak_fit_pass(page, timeout_seconds)
 
         output_path = spec_item['output_txt']
         with open(output_path, "w", encoding="utf-8") as f:
             f.write(peaks_text)
 
         print(f"[Output] Saved {output_path} ({num_peaks} peaks)")
+
+        weak_output_path = None
+        if run_weak_pass:
+            weak_output_path = spec_item.get("weak_output_txt") or get_weak_peak_output_path(spec_item["path"])
+            with open(weak_output_path, "w", encoding="utf-8") as f:
+                f.write(weak_peaks_text)
+            print(f"[Output] Saved {weak_output_path} ({num_weak_peaks} weak peaks)")
 
         exp_png_path = None
         theory_png_path = None
@@ -775,9 +829,11 @@ def process_3d_spectrum(
             "name": spec_item["name"],
             "kind": "3d",
             "output_txt": output_path,
+            "weak_output_txt": weak_output_path,
             "exp_png": exp_png_path,
             "theory_png": theory_png_path,
             "num_peaks": num_peaks,
+            "num_weak_peaks": num_weak_peaks,
             "duration": duration,
             "dialogs": dialogs,
         }
@@ -1127,6 +1183,8 @@ def run_folder_workflow(
                 "positive-only": "positive-only",
             }[polarity_mode]
             extra = f", {mode_label} [{pos_reason}]"
+            if item.get("weak_output_txt"):
+                extra += f", weak->{os.path.basename(item['weak_output_txt'])}"
         print(f"  {idx}. [{item['kind'].upper()}] {item['name']} ({dims}, {item['size_mb']:.2f} MB{extra}) -> {out_name}")
     print("=" * 78)
 
@@ -1237,6 +1295,8 @@ def run_folder_workflow(
         if r["status"] == "SUCCESS":
             res = r["result"]
             extras = []
+            if res.get("weak_output_txt") and os.path.isfile(res["weak_output_txt"]):
+                extras.append(f"{os.path.basename(res['weak_output_txt'])} ({res.get('num_weak_peaks', 0)} weak)")
             if res.get("exp_png") and os.path.isfile(res["exp_png"]):
                 extras.append(os.path.basename(res["exp_png"]))
             if res.get("theory_png") and os.path.isfile(res["theory_png"]):
