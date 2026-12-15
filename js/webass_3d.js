@@ -556,21 +556,41 @@ self.onmessage = async function (event) {
                 : new Uint8Array(event.data.ft3Bytes || []);
             const positiveOnly = event.data.positiveOnly !== false;
             const newPeakCutoff = parseFloat(event.data.newPeakCutoff);
+            const scale1 = (event.data.scale1 !== null && event.data.scale1 !== undefined && event.data.scale1 !== '')
+                ? parseFloat(event.data.scale1) : null;
+            const scale2 = (event.data.scale2 !== null && event.data.scale2 !== undefined && event.data.scale2 !== '')
+                ? parseFloat(event.data.scale2) : null;
+            const scale3 = (event.data.scale3 !== null && event.data.scale3 !== undefined && event.data.scale3 !== '')
+                ? parseFloat(event.data.scale3) : null;
+            const hasScale1 = Number.isFinite(scale1) && scale1 > 0;
+            const hasScale2 = Number.isFinite(scale2) && scale2 > 0;
+            const hasScale3 = Number.isFinite(scale3) && scale3 > 0;
 
             if (ft3Bytes.length === 0) {
                 throw new Error("No FT3 bytes provided for peak picking/fitting.");
             }
-            postMessage({ stdout: '[webass_3d] pick_and_fit_3d starting, positive-only: ' + (positiveOnly ? 'yes' : 'no') });
+            const scaleParts = [];
+            if (hasScale1) scaleParts.push('scale1=' + scale1);
+            if (hasScale2) scaleParts.push('scale2=' + scale2);
+            if (hasScale3) scaleParts.push('scale3=' + scale3);
+            const scaleSuffix = scaleParts.length ? ', ' + scaleParts.join(', ') : '';
+            postMessage({ stdout: '[webass_3d] pick_and_fit_3d starting, positive-only: ' + (positiveOnly ? 'yes' : 'no') + scaleSuffix });
 
             const app = new Module.spectrum_fit_3d();
             let resultString;
             let weakResultString = null;
             try {
-                // The C++ constructor supplies the CLI defaults for noise, scales and cutoff.
+                // The C++ constructor supplies the CLI defaults for noise, scales and cutoff unless overridden.
                 app.set_verbose(1);
                 app.set_positive_only(positiveOnly);
                 if (Number.isFinite(newPeakCutoff) && newPeakCutoff > 0) {
                     app.set_new_peak_cutoff(newPeakCutoff);
+                }
+                if (hasScale1 || hasScale2) {
+                    app.set_noise_scales(0.0, hasScale1 ? scale1 : 5.5, hasScale2 ? scale2 : 3.5);
+                }
+                if (hasScale3) {
+                    app.set_scale3(scale3);
                 }
 
                 const size = ft3Bytes.length;

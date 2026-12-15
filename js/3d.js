@@ -1340,6 +1340,17 @@ async function run_peak_fit_3d_workflow() {
 
         const positiveOnlyEl = document.getElementById("check_peak_fit_positive_only");
         const secondPassEl = document.getElementById("check_peak_fit_second_pass");
+        const readOptionalPositiveFloat = (id) => {
+            const el = document.getElementById(id);
+            if (!el) return null;
+            const raw = String(el.value || '').trim();
+            if (!raw) return null;
+            const val = parseFloat(raw);
+            return (Number.isFinite(val) && val > 0) ? val : null;
+        };
+        const scale1 = readOptionalPositiveFloat("input_scale1");
+        const scale2 = readOptionalPositiveFloat("input_scale2");
+        const scale3 = readOptionalPositiveFloat("input_scale3");
 
         get_or_create_web_worker_3d().postMessage({
             "#sym:webassembly_job ": "pick_and_fit_3d",
@@ -1347,6 +1358,9 @@ async function run_peak_fit_3d_workflow() {
             positiveOnly: positiveOnlyEl ? positiveOnlyEl.checked : true,
             runWeakPass: secondPassEl ? secondPassEl.checked : false,
             newPeakCutoff: newPeakCutoff,
+            scale1: scale1,
+            scale2: scale2,
+            scale3: scale3,
             hnCutoffEnabled: hnCutoffActive,
             hnCutoffAxis: hnCutoffAxis || 'x',
             hnCutoffMin: hnCutoffMin,

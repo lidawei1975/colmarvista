@@ -505,6 +505,9 @@ def process_3d_spectrum(
     hn_cutoff_dim="auto",
     positive_only=None,
     run_weak_pass=None,
+    scale1=None,
+    scale2=None,
+    scale3=None,
 ):
     """Loads a 3D spectrum (.ft3/.ft3.pipe/.pipe/.ucsf) in index_3d.html, picks/fits peaks, saves .txt."""
     spec_start = time.time()
@@ -593,12 +596,21 @@ def process_3d_spectrum(
 
         page.wait_for_timeout(500)
 
-        # Apply HN cutoff, positive-only, and second-pass weak peak settings after load
-        effective_hn = page.evaluate("""({ cutoffVal, hnEnabled, hnStart, hnEnd, hnDim, positiveOnly, runWeakPass }) => {
+        # Apply HN cutoff, scale1/2/3, positive-only, and second-pass weak peak settings after load
+        effective_hn = page.evaluate("""({ cutoffVal, hnEnabled, hnStart, hnEnd, hnDim, positiveOnly, runWeakPass, scale1, scale2, scale3 }) => {
             if (cutoffVal !== null && cutoffVal !== undefined) {
                 const el = document.getElementById('input_new_peak_cutoff');
                 if (el) el.value = String(cutoffVal);
             }
+            const setOptInput = (id, val) => {
+                const el = document.getElementById(id);
+                if (!el) return null;
+                el.value = (val !== null && val !== undefined) ? String(val) : '';
+                return el.value;
+            };
+            const effS1 = setOptInput('input_scale1', scale1);
+            const effS2 = setOptInput('input_scale2', scale2);
+            const effS3 = setOptInput('input_scale3', scale3);
             const posCb = document.getElementById('check_peak_fit_positive_only');
             if (posCb) {
                 posCb.checked = !!positiveOnly;
@@ -641,7 +653,10 @@ def process_3d_spectrum(
                 enabled: isChecked,
                 axis: dEl ? dEl.value : 'x',
                 positiveOnly: posCb ? !!posCb.checked : !!positiveOnly,
-                runWeakPass: weakCb ? !!weakCb.checked : !!runWeakPass
+                runWeakPass: weakCb ? !!weakCb.checked : !!runWeakPass,
+                scale1: effS1,
+                scale2: effS2,
+                scale3: effS3
             };
         }""", {
             "cutoffVal": peak_cutoff,
@@ -651,6 +666,9 @@ def process_3d_spectrum(
             "hnDim": hn_cutoff_dim,
             "positiveOnly": positive_only,
             "runWeakPass": run_weak_pass,
+            "scale1": scale1,
+            "scale2": scale2,
+            "scale3": scale3,
         })
 
         cutoff_desc = (
@@ -664,7 +682,15 @@ def process_3d_spectrum(
             else f", positive_only={'yes' if effective_hn.get('positiveOnly') else 'no'} ({pos_reason})"
         )
         weak_desc = ", weak_pass=yes" if effective_hn.get("runWeakPass") else ""
-        print(f"[3D] Running peak picking and iterative fitting (cutoff={peak_cutoff}{cutoff_desc}{pos_desc}{weak_desc})...")
+        scale_parts = []
+        if effective_hn.get("scale1"):
+            scale_parts.append(f"scale1={effective_hn['scale1']}")
+        if effective_hn.get("scale2"):
+            scale_parts.append(f"scale2={effective_hn['scale2']}")
+        if effective_hn.get("scale3"):
+            scale_parts.append(f"scale3={effective_hn['scale3']}")
+        scale_desc = f", {', '.join(scale_parts)}" if scale_parts else ", scales=webass-default"
+        print(f"[3D] Running peak picking and iterative fitting (cutoff={peak_cutoff}{scale_desc}{cutoff_desc}{pos_desc}{weak_desc})...")
 
         weak_peaks_text = ""
         num_weak_peaks = 0
@@ -1151,6 +1177,9 @@ def run_folder_workflow(
     hn_cutoff_dim="auto",
     exclude_patterns=None,
     only_patterns=None,
+    scale1=None,
+    scale2=None,
+    scale3=None,
 ):
     folder_start = time.time()
     picker_flag = 1 if picker_2d == "simple" else 0
@@ -1262,6 +1291,9 @@ def run_folder_workflow(
                                 hn_cutoff_start=hn_cutoff_start,
                                 hn_cutoff_end=hn_cutoff_end,
                                 hn_cutoff_dim=hn_cutoff_dim,
+                                scale1=scale1,
+                                scale2=scale2,
+                                scale3=scale3,
                             )
                         else:
                             res = process_2d_spectrum(
@@ -1331,6 +1363,9 @@ def make_task_parser():
     p = argparse.ArgumentParser(prog="batch_line", add_help=False)
     p.add_argument("folder", help="Path to spectral dataset folder")
     p.add_argument("--cutoff", type=float, default=None)
+    p.add_argument("--scale1", type=float, default=None)
+    p.add_argument("--scale2", type=float, default=None)
+    p.add_argument("--scale3", type=float, default=None)
     p.add_argument("--hn-cutoff-start", type=float, default=None)
     p.add_argument("--hn-cutoff-end", type=float, default=None)
     p.add_argument("--hn-cutoff-dim", choices=["auto", "x", "y", "z"], default=None)
@@ -1374,6 +1409,9 @@ def parse_batch_file(batch_path, base_args):
             tasks.append({
                 "folder": parsed.folder,
                 "cutoff": parsed.cutoff if parsed.cutoff is not None else base_args.cutoff,
+                "scale1": parsed.scale1 if parsed.scale1 is not None else base_args.scale1,
+                "scale2": parsed.scale2 if parsed.scale2 is not None else base_args.scale2,
+                "scale3": parsed.scale3 if parsed.scale3 is not None else base_args.scale3,
                 "hn_cutoff_enabled": hn_enabled,
                 "hn_cutoff_start": parsed.hn_cutoff_start if parsed.hn_cutoff_start is not None else base_args.hn_cutoff_start,
                 "hn_cutoff_end": parsed.hn_cutoff_end if parsed.hn_cutoff_end is not None else base_args.hn_cutoff_end,
@@ -1428,6 +1466,9 @@ def run_batch(tasks, global_args):
                     hn_cutoff_dim=task.get("hn_cutoff_dim", "auto"),
                     exclude_patterns=task.get("exclude", []),
                     only_patterns=task.get("only", []),
+                    scale1=task.get("scale1"),
+                    scale2=task.get("scale2"),
+                    scale3=task.get("scale3"),
                 )
                 batch_results.append({"task": task, "status": "SUCCESS", "result": res})
             except Exception as err:
@@ -1496,6 +1537,24 @@ def main():
         type=float,
         default=0.4,
         help="Overlapping peak cutoff for 3D peak fitting (default: 0.4).",
+    )
+    parser.add_argument(
+        "--scale1",
+        type=float,
+        default=None,
+        help="3D primary peak-picking threshold multiplier (sigma). Default: leave unset (use webass default 5.5).",
+    )
+    parser.add_argument(
+        "--scale2",
+        type=float,
+        default=None,
+        help="3D signal region partition threshold multiplier (sigma). Default: leave unset (use webass default 3.5).",
+    )
+    parser.add_argument(
+        "--scale3",
+        type=float,
+        default=None,
+        help="3D secondary weak Gaussian pass threshold multiplier (sigma). Default: leave unset (use webass default 3.0).",
     )
     parser.add_argument(
         "--hn-cutoff-start",
@@ -1606,6 +1665,9 @@ def main():
                 hn_cutoff_dim=args.hn_cutoff_dim,
                 exclude_patterns=args.exclude,
                 only_patterns=args.only,
+                scale1=args.scale1,
+                scale2=args.scale2,
+                scale3=args.scale3,
             )
         except Exception as err:
             print(f"\n[Error] {err}", file=sys.stderr)
