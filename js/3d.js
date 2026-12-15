@@ -4775,9 +4775,11 @@ function init_main_plot(first_spectrum) {
         main_plot.draw_center_lines();
     }
 
-    // Disable interactive behaviors for 3D view
+    // Disable cross-line peak picking; right-click centers the view on the clicked location
     main_plot.cross_line_pause_flag = false;
-    if (typeof main_plot.allow_right_click === 'function') {
+    if (typeof main_plot.enable_right_click_center === 'function') {
+        main_plot.enable_right_click_center(true);
+    } else if (typeof main_plot.allow_right_click === 'function') {
         main_plot.allow_right_click(false);
     }
 
@@ -5436,7 +5438,9 @@ function init_ortho_plots(s) {
 
         // Disable interactive behaviors
         main_plot_xz.cross_line_pause_flag = false;
-        if (typeof main_plot_xz.allow_right_click === 'function') {
+        if (typeof main_plot_xz.enable_right_click_center === 'function') {
+            main_plot_xz.enable_right_click_center(true);
+        } else if (typeof main_plot_xz.allow_right_click === 'function') {
             main_plot_xz.allow_right_click(false);
         }
     }
@@ -5491,7 +5495,9 @@ function init_ortho_plots(s) {
 
         // Disable interactive behaviors
         main_plot_yz.cross_line_pause_flag = false;
-        if (typeof main_plot_yz.allow_right_click === 'function') {
+        if (typeof main_plot_yz.enable_right_click_center === 'function') {
+            main_plot_yz.enable_right_click_center(true);
+        } else if (typeof main_plot_yz.allow_right_click === 'function') {
             main_plot_yz.allow_right_click(false);
         }
     }
@@ -9827,7 +9833,9 @@ function init_proj_plot(s) {
     }
     // Disable interactive behaviors
     main_plot_proj.cross_line_pause_flag = false;
-    if (typeof main_plot_proj.allow_right_click === 'function') {
+    if (typeof main_plot_proj.enable_right_click_center === 'function') {
+        main_plot_proj.enable_right_click_center(true);
+    } else if (typeof main_plot_proj.allow_right_click === 'function') {
         main_plot_proj.allow_right_click(false);
     }
 
@@ -10460,7 +10468,9 @@ function init_proj_y_plot(s) {
         main_plot_proj_y.draw_center_lines();
     }
     main_plot_proj_y.cross_line_pause_flag = false;
-    if (typeof main_plot_proj_y.allow_right_click === 'function') {
+    if (typeof main_plot_proj_y.enable_right_click_center === 'function') {
+        main_plot_proj_y.enable_right_click_center(true);
+    } else if (typeof main_plot_proj_y.allow_right_click === 'function') {
         main_plot_proj_y.allow_right_click(false);
     }
 
@@ -10620,7 +10630,9 @@ function init_proj_x_plot(s) {
     }
     main_plot_proj_x.cross_line_pause_flag = false;
 
-    if (typeof main_plot_proj_x.allow_right_click === 'function') {
+    if (typeof main_plot_proj_x.enable_right_click_center === 'function') {
+        main_plot_proj_x.enable_right_click_center(true);
+    } else if (typeof main_plot_proj_x.allow_right_click === 'function') {
         main_plot_proj_x.allow_right_click(false);
     }
 

@@ -3254,6 +3254,56 @@ plotit.prototype.allow_right_click = function (flag) {
     }
 };
 
+/**
+ * Enable right-click to move the clicked location to the center of the plot view.
+ * @param {boolean} [flag=true] - True to enable right-click recentering, false to only suppress menu.
+ */
+plotit.prototype.enable_right_click_center = function (flag = true) {
+    let self = this;
+    if (!self.$vis) return;
+    if (!flag) {
+        self.allow_right_click(false);
+        return;
+    }
+    self.$vis.on('contextmenu', function (event) {
+        event.preventDefault();
+        if (!self.xRange || !self.yRange || !self.contour_plot) return;
+        let svgNode = self.$vis.node();
+        if (!svgNode) return;
+        let [x, y] = (typeof d3 !== 'undefined' && d3.pointer)
+            ? d3.pointer(event, svgNode)
+            : [event.offsetX, event.offsetY];
+
+        if (x < self.MARGINS.left || x > self.WIDTH - self.MARGINS.right ||
+            y < self.MARGINS.top || y > self.HEIGHT - self.MARGINS.bottom) {
+            return;
+        }
+
+        let targetX = self.xRange.invert(x);
+        let targetY = self.yRange.invert(y);
+        if (!Number.isFinite(targetX) || !Number.isFinite(targetY)) return;
+
+        self.xscales.push(self.xscale.slice());
+        self.yscales.push(self.yscale.slice());
+
+        let spanX = self.xscale[1] - self.xscale[0];
+        let spanY = self.yscale[1] - self.yscale[0];
+        self.xscale = [targetX - spanX / 2, targetX + spanX / 2];
+        self.yscale = [targetY - spanY / 2, targetY + spanY / 2];
+
+        self.xRange.domain(self.xscale);
+        self.yRange.domain(self.yscale);
+
+        self.contour_plot.setCamera_ppm(self.xscale[0], self.xscale[1], self.yscale[0], self.yscale[1]);
+        self.contour_plot.drawScene();
+        self.reset_axis();
+        if (self.x_cross_section_plot) self.x_cross_section_plot.zoom_x(self.xscale);
+        if (self.y_cross_section_plot) self.y_cross_section_plot.zoom_y(self.yscale);
+        if (typeof self.send_scales_to_other_window === 'function') self.send_scales_to_other_window();
+        self.sync_3d_views(true);
+    });
+};
+
 
 /**
  * Redraw peaks on the plot.
