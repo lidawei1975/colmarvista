@@ -421,6 +421,50 @@
                                             </div>
                                         </td>
                                     </tr>
+                                    <tr id="row_hsqc_h" style="display: none; background-color: #fff7ed; border-top: 2px solid #fdba74; border-bottom: 1px solid #fed7aa;">
+                                        <td style="padding: 8px 12px; font-weight: bold; border: 1px solid #e2e8f0; text-align: left; color: #9a3412;">2D HSQC (1H)</td>
+                                        <td id="hsqc_info_axis_h" style="padding: 8px 12px; font-weight: bold; color: #c2410c; border: 1px solid #e2e8f0;">-</td>
+                                        <td id="hsqc_info_nuc_h" style="padding: 8px 12px; font-weight: bold; border: 1px solid #e2e8f0; color: #9a3412;">1H</td>
+                                        <td id="hsqc_info_sw_hz_h" style="padding: 8px 12px; border: 1px solid #e2e8f0;">-</td>
+                                        <td id="hsqc_info_frq_h" style="padding: 8px 12px; border: 1px solid #e2e8f0;">-</td>
+                                        <td id="hsqc_info_ppm_range_h" style="padding: 8px 12px; font-family: Consolas, monospace; border: 1px solid #e2e8f0;">-</td>
+                                        <td id="hsqc_info_hz_range_h" style="padding: 8px 12px; font-family: Consolas, monospace; border: 1px solid #e2e8f0;">-</td>
+                                        <td id="hsqc_info_points_h" style="padding: 8px 12px; border: 1px solid #e2e8f0;">-</td>
+                                        <td style="padding: 6px 10px; border: 1px solid #e2e8f0; white-space: nowrap;">
+                                            <div style="display: inline-flex; align-items: center; justify-content: center; gap: 4px;">
+                                                <input type="number" id="shift_val_hsqc_h" step="any" placeholder="0.0" style="width: 68px; padding: 2px 6px; font-size: 12px; background-color: #ffffff; color: #0f172a; border: 1.5px solid #94a3b8; border-radius: 4px; text-align: right;" onkeydown="if(event.key==='Enter') apply_hsqc_shift('1H');" title="Enter 2D HSQC 1H shift amount (+ or -) and click Apply">
+                                                <select id="shift_unit_hsqc_h" style="padding: 2px 4px; font-size: 12px; border: 1px solid #cbd5e1; border-radius: 4px;">
+                                                    <option value="ppm" selected>ppm</option>
+                                                    <option value="hz">Hz</option>
+                                                </select>
+                                                <button type="button" id="btn_apply_shift_hsqc_h" onclick="apply_hsqc_shift('1H')" style="padding: 3px 8px; font-size: 12px; background-color: #c2410c; color: white; border: none; border-radius: 4px; cursor: pointer; font-weight: bold;" title="Apply shift to 2D HSQC 1H dimension">Apply</button>
+                                            </div>
+                                        </td>
+                                        <td id="hsqc_cal_offset_h" style="padding: 8px 12px; border: 1px solid #e2e8f0; color: #64748b; font-size: 12px; font-family: Consolas, monospace;">Total: 0.000 ppm</td>
+                                    </tr>
+                                    <tr id="row_hsqc_n" style="display: none; background-color: #fff7ed; border-bottom: 1px solid #e2e8f0;">
+                                        <td style="padding: 8px 12px; font-weight: bold; border: 1px solid #e2e8f0; text-align: left; color: #9a3412;">2D HSQC (15N)</td>
+                                        <td id="hsqc_info_axis_n" style="padding: 8px 12px; font-weight: bold; color: #c2410c; border: 1px solid #e2e8f0;">-</td>
+                                        <td id="hsqc_info_nuc_n" style="padding: 8px 12px; font-weight: bold; border: 1px solid #e2e8f0; color: #9a3412;">15N</td>
+                                        <td id="hsqc_info_sw_hz_n" style="padding: 8px 12px; border: 1px solid #e2e8f0;">-</td>
+                                        <td id="hsqc_info_frq_n" style="padding: 8px 12px; border: 1px solid #e2e8f0;">-</td>
+                                        <td id="hsqc_info_ppm_range_n" style="padding: 8px 12px; font-family: Consolas, monospace; border: 1px solid #e2e8f0;">-</td>
+                                        <td id="hsqc_info_hz_range_n" style="padding: 8px 12px; font-family: Consolas, monospace; border: 1px solid #e2e8f0;">-</td>
+                                        <td id="hsqc_info_points_n" style="padding: 8px 12px; border: 1px solid #e2e8f0;">-</td>
+                                        <td style="padding: 6px 10px; border: 1px solid #e2e8f0; white-space: nowrap;">
+                                            <div style="display: inline-flex; align-items: center; justify-content: center; gap: 4px;">
+                                                <input type="number" id="shift_val_hsqc_n" step="any" placeholder="0.0" style="width: 68px; padding: 2px 6px; font-size: 12px; background-color: #ffffff; color: #0f172a; border: 1.5px solid #94a3b8; border-radius: 4px; text-align: right;" onkeydown="if(event.key==='Enter') apply_hsqc_shift('15N');" title="Enter 2D HSQC 15N shift amount (+ or -) and click Apply">
+                                                <select id="shift_unit_hsqc_n" style="padding: 2px 4px; font-size: 12px; border: 1px solid #cbd5e1; border-radius: 4px;">
+                                                    <option value="ppm" selected>ppm</option>
+                                                    <option value="hz">Hz</option>
+                                                </select>
+                                                <button type="button" id="btn_apply_shift_hsqc_n" onclick="apply_hsqc_shift('15N')" style="padding: 3px 8px; font-size: 12px; background-color: #c2410c; color: white; border: none; border-radius: 4px; cursor: pointer; font-weight: bold;" title="Apply shift to 2D HSQC 15N dimension">Apply</button>
+                                                <button type="button" id="btn_shift_plus_sw_hsqc_n" onclick="apply_hsqc_sw_shift('15N', 1)" style="padding: 3px 6px; font-size: 11px; background-color: #ea580c; color: white; border: none; border-radius: 4px; cursor: pointer; font-weight: bold;" title="Quick offset 2D HSQC 15N by +1 SW">+SW</button>
+                                                <button type="button" id="btn_shift_minus_sw_hsqc_n" onclick="apply_hsqc_sw_shift('15N', -1)" style="padding: 3px 6px; font-size: 11px; background-color: #ea580c; color: white; border: none; border-radius: 4px; cursor: pointer; font-weight: bold;" title="Quick offset 2D HSQC 15N by -1 SW">-SW</button>
+                                            </div>
+                                        </td>
+                                        <td id="hsqc_cal_offset_n" style="padding: 8px 12px; border: 1px solid #e2e8f0; color: #64748b; font-size: 12px; font-family: Consolas, monospace;">Total: 0.000 ppm</td>
+                                    </tr>
                                 </tbody>
                             </table>
                         </div>
@@ -1117,8 +1161,7 @@
 
             <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.22.0/dist/tf.min.js"></script>
             <script type="text/javascript" src="js/tfjs_infer_full_pipeline.js?v=20261029_2"></script>
-            <script type="text/javascript" src="js/3d.js?v=20261214_4"></script>
-        </div>
+            <script type="text/javascript" src="js/3d.js?v=20261215_3"></script>
 </body>
 
 </html>

@@ -1243,6 +1243,7 @@ function update_3d_spectrum_info() {
             btn_z.innerText = "+ 2nd Axis";
             btn_z.style.backgroundColor = "#0369a1";
         }
+        if (typeof update_hsqc_spectrum_info === "function") update_hsqc_spectrum_info();
         return;
     }
 
@@ -1460,6 +1461,10 @@ function update_3d_spectrum_info() {
                 btn_z.style.backgroundColor = "#0369a1";
             }
         }
+    }
+
+    if (typeof update_hsqc_spectrum_info === "function") {
+        update_hsqc_spectrum_info();
     }
 }
 window.update_3d_spectrum_info = update_3d_spectrum_info;
@@ -4936,10 +4941,12 @@ function refresh_current_view(spectrum_in) {
         offset += points_neg_list[i].length;
     }
 
-    // Set the data
+    // Set the data (draw 2D HSQC overlay underneath 3D spectra)
+    spectral_order_list = build_overlay_spectral_order(spectra_list);
     if (typeof main_plot.set_spectra === 'function') {
         main_plot.set_spectra(spectra_list);
     }
+    main_plot.spectral_order = spectral_order_list;
     main_plot.contour_plot.spectral_order = spectral_order_list;
 
     main_plot.contour_plot.set_data(
@@ -5981,9 +5988,11 @@ function refresh_ortho_plot(type) {
         offset += points_neg_list[i].length;
     }
 
+    spectral_order_list = build_overlay_spectral_order(spectra_list);
     if (typeof plot.set_spectra === 'function') {
         plot.set_spectra(spectra_list);
     }
+    plot.spectral_order = spectral_order_list;
     plot.contour_plot.spectral_order = spectral_order_list;
 
     plot.contour_plot.set_data(
@@ -9923,6 +9932,7 @@ function render_to_plot(plot, spectra_list) {
         start_neg_list.push(total_points);
         total_points += p_neg.length;
 
+        const render_idx = spectral_info_list.length;
         spectral_info_list.push({
             x_ppm_start: spec.x_ppm_start,
             x_ppm_step: spec.x_ppm_step,
@@ -9931,7 +9941,11 @@ function render_to_plot(plot, spectra_list) {
             x_ppm_ref: 0,
             y_ppm_ref: 0
         });
-        spectral_order_list.push(i);
+        if (is_hsqc_overlay_spec(spec)) {
+            spectral_order_list.unshift(render_idx);
+        } else {
+            spectral_order_list.push(render_idx);
+        }
     }
 
     if (spectral_order_list.length === 0) return;
@@ -9945,6 +9959,7 @@ function render_to_plot(plot, spectra_list) {
         offset += points_neg_list[i].length;
     }
 
+    plot.spectral_order = spectral_order_list;
     plot.contour_plot.spectral_order = spectral_order_list;
     plot.contour_plot.set_data(
         spectral_info_list,
@@ -11096,6 +11111,10 @@ async function load_hsqc_overlay_file() {
             return;
         }
 
+        spec._cal_shift_h = 0;
+        spec._cal_shift_n = 0;
+        spec._hsqc_direct_nucleus = detect_hsqc_direct_nucleus(spec);
+
         hsqc_overlay_spectrum = spec;
         hsqc_overlay_spectrum_transposed = null;
 
@@ -11108,6 +11127,7 @@ async function load_hsqc_overlay_file() {
         const cb = document.getElementById('check_show_hsqc_overlay');
         show_hsqc_overlay = cb ? !!cb.checked : true;
 
+        update_hsqc_spectrum_info();
         update_hsqc_overlay_contours();
     } catch (err) {
         console.error("Error loading 2D HSQC file:", err);
@@ -11194,6 +11214,296 @@ function transpose_contour_data_2d(contourData) {
     };
 }
 
+function is_hsqc_overlay_spec(spec) {
+    return Boolean(spec && (spec === hsqc_overlay_spectrum || spec === hsqc_overlay_spectrum_transposed));
+}
+
+function build_overlay_spectral_order(spectraList) {
+    const order = [];
+    for (let i = 0; i < spectraList.length; i++) {
+        if (is_hsqc_overlay_spec(spectraList[i])) order.push(i);
+    }
+    for (let i = 0; i < spectraList.length; i++) {
+        if (!is_hsqc_overlay_spec(spectraList[i])) order.push(i);
+    }
+    return order;
+}
+
+function detect_hsqc_direct_nucleus(spec) {
+    if (!spec) return '1H';
+    const rawDirect = (spec.nucleus_direct || '').toUpperCase();
+    if (rawDirect.includes('15N') || rawDirect.includes('N15') || rawDirect === 'N' || rawDirect === 'NH') return '15N';
+    if (rawDirect.includes('1H') || rawDirect.includes('H1') || rawDirect === 'H' || rawDirect === 'HN') return '1H';
+    const rawIndirect = (spec.nucleus_indirect || '').toUpperCase();
+    if (rawIndirect.includes('15N') || rawIndirect.includes('N15') || rawIndirect === 'N' || rawIndirect === 'NH') return '1H';
+    if (rawIndirect.includes('1H') || rawIndirect.includes('H1') || rawIndirect === 'H' || rawIndirect === 'HN') return '15N';
+    const centerX = spec.x_ppm_start + spec.x_ppm_step * spec.n_direct * 0.5;
+    return (centerX >= 95 && centerX <= 140) ? '15N' : '1H';
+}
+
+function get_hsqc_axis_info(nucleus) {
+    if (!hsqc_overlay_spectrum) return null;
+    const normNuc = (String(nucleus).toUpperCase().includes('15N') || String(nucleus).toUpperCase() === 'N') ? '15N' : '1H';
+    const directNuc = hsqc_overlay_spectrum._hsqc_direct_nucleus || detect_hsqc_direct_nucleus(hsqc_overlay_spectrum);
+    const axis = (directNuc === normNuc) ? 'x' : 'y';
+    const h = hsqc_overlay_spectrum;
+    const isX = axis === 'x';
+    const pts = isX ? h.n_direct : h.n_indirect;
+    const frq = isX ? (h.frq1 || 0) : (h.frq2 || 0);
+    const start = isX ? h.x_ppm_start : h.y_ppm_start;
+    const step = isX ? h.x_ppm_step : h.y_ppm_step;
+    const end = (start !== undefined && step !== undefined && pts > 0) ? (start + (pts - 1) * step) : undefined;
+    const width_ppm = isX
+        ? (h.x_ppm_width !== undefined ? Math.abs(h.x_ppm_width) : ((start !== undefined && end !== undefined) ? Math.abs(start - end) : 0))
+        : (h.y_ppm_width !== undefined ? Math.abs(h.y_ppm_width) : ((start !== undefined && end !== undefined) ? Math.abs(start - end) : 0));
+    const sw_hz = isX ? (h.sw1 || (frq > 0 ? width_ppm * frq : 0)) : (h.sw2 || (frq > 0 ? width_ppm * frq : 0));
+    const cal_shift = (normNuc === '1H') ? (h._cal_shift_h || 0) : (h._cal_shift_n || 0);
+    return { normNuc, axis, pts, frq, sw_hz, start, step, end, width_ppm, cal_shift };
+}
+
+function ensure_hsqc_calibration_rows() {
+    if (document.getElementById('row_hsqc_h') && document.getElementById('row_hsqc_n')) {
+        return;
+    }
+    const table = document.getElementById('table_spectrum_info_3d');
+    const tbody = table ? table.querySelector('tbody') : null;
+    if (!tbody) return;
+
+    const buildRowHtml = (nuc, suffix) => {
+        const isN = nuc === '15N';
+        const borderTop = isN ? '' : ' border-top: 2px solid #fdba74;';
+        const swButtons = isN
+            ? `
+                <button type="button" id="btn_shift_plus_sw_hsqc_n" onclick="apply_hsqc_sw_shift('15N', 1)" style="padding: 3px 6px; font-size: 11px; background-color: #ea580c; color: white; border: none; border-radius: 4px; cursor: pointer; font-weight: bold;" title="Quick offset 2D HSQC 15N by +1 SW">+SW</button>
+                <button type="button" id="btn_shift_minus_sw_hsqc_n" onclick="apply_hsqc_sw_shift('15N', -1)" style="padding: 3px 6px; font-size: 11px; background-color: #ea580c; color: white; border: none; border-radius: 4px; cursor: pointer; font-weight: bold;" title="Quick offset 2D HSQC 15N by -1 SW">-SW</button>`
+            : '';
+        return `
+            <tr id="row_hsqc_${suffix}" style="display: none; background-color: #fff7ed;${borderTop} border-bottom: 1px solid #fed7aa;">
+                <td style="padding: 8px 12px; font-weight: bold; border: 1px solid #e2e8f0; text-align: left; color: #9a3412;">2D HSQC (${nuc})</td>
+                <td id="hsqc_info_axis_${suffix}" style="padding: 8px 12px; font-weight: bold; color: #c2410c; border: 1px solid #e2e8f0;">-</td>
+                <td id="hsqc_info_nuc_${suffix}" style="padding: 8px 12px; font-weight: bold; border: 1px solid #e2e8f0; color: #9a3412;">${nuc}</td>
+                <td id="hsqc_info_sw_hz_${suffix}" style="padding: 8px 12px; border: 1px solid #e2e8f0;">-</td>
+                <td id="hsqc_info_frq_${suffix}" style="padding: 8px 12px; border: 1px solid #e2e8f0;">-</td>
+                <td id="hsqc_info_ppm_range_${suffix}" style="padding: 8px 12px; font-family: Consolas, monospace; border: 1px solid #e2e8f0;">-</td>
+                <td id="hsqc_info_hz_range_${suffix}" style="padding: 8px 12px; font-family: Consolas, monospace; border: 1px solid #e2e8f0;">-</td>
+                <td id="hsqc_info_points_${suffix}" style="padding: 8px 12px; border: 1px solid #e2e8f0;">-</td>
+                <td style="padding: 6px 10px; border: 1px solid #e2e8f0; white-space: nowrap;">
+                    <div style="display: inline-flex; align-items: center; justify-content: center; gap: 4px;">
+                        <input type="number" id="shift_val_hsqc_${suffix}" step="any" placeholder="0.0" style="width: 68px; padding: 2px 6px; font-size: 12px; background-color: #ffffff; color: #0f172a; border: 1.5px solid #94a3b8; border-radius: 4px; text-align: right;" onkeydown="if(event.key==='Enter') apply_hsqc_shift('${nuc}');" title="Enter 2D HSQC ${nuc} shift amount (+ or -) and click Apply">
+                        <select id="shift_unit_hsqc_${suffix}" style="padding: 2px 4px; font-size: 12px; border: 1px solid #cbd5e1; border-radius: 4px;">
+                            <option value="ppm" selected>ppm</option>
+                            <option value="hz">Hz</option>
+                        </select>
+                        <button type="button" id="btn_apply_shift_hsqc_${suffix}" onclick="apply_hsqc_shift('${nuc}')" style="padding: 3px 8px; font-size: 12px; background-color: #c2410c; color: white; border: none; border-radius: 4px; cursor: pointer; font-weight: bold;" title="Apply shift to 2D HSQC ${nuc} dimension">Apply</button>${swButtons}
+                    </div>
+                </td>
+                <td id="hsqc_cal_offset_${suffix}" style="padding: 8px 12px; border: 1px solid #e2e8f0; color: #64748b; font-size: 12px; font-family: Consolas, monospace;">Total: 0.000 ppm</td>
+            </tr>`;
+    };
+
+    if (!document.getElementById('row_hsqc_h')) {
+        tbody.insertAdjacentHTML('beforeend', buildRowHtml('1H', 'h'));
+    }
+    if (!document.getElementById('row_hsqc_n')) {
+        tbody.insertAdjacentHTML('beforeend', buildRowHtml('15N', 'n'));
+    }
+}
+
+function update_hsqc_spectrum_info() {
+    ensure_hsqc_calibration_rows();
+    const rowH = document.getElementById('row_hsqc_h');
+    const rowN = document.getElementById('row_hsqc_n');
+    if (!rowH || !rowN) return;
+
+    if (!hsqc_overlay_spectrum) {
+        rowH.style.display = 'none';
+        rowN.style.display = 'none';
+        return;
+    }
+
+    rowH.style.display = '';
+    rowN.style.display = '';
+
+    const formatNumber = (num, decimals = 2) => {
+        if (num === undefined || num === null || isNaN(num)) return '-';
+        return Number(num).toLocaleString(undefined, { minimumFractionDigits: decimals, maximumFractionDigits: decimals });
+    };
+
+    for (const [nuc, suffix] of [['1H', 'h'], ['15N', 'n']]) {
+        const info = get_hsqc_axis_info(nuc);
+        if (!info) continue;
+        const axisEl = document.getElementById(`hsqc_info_axis_${suffix}`);
+        const nucEl = document.getElementById(`hsqc_info_nuc_${suffix}`);
+        const swEl = document.getElementById(`hsqc_info_sw_hz_${suffix}`);
+        const frqEl = document.getElementById(`hsqc_info_frq_${suffix}`);
+        const ppmEl = document.getElementById(`hsqc_info_ppm_range_${suffix}`);
+        const hzEl = document.getElementById(`hsqc_info_hz_range_${suffix}`);
+        const ptsEl = document.getElementById(`hsqc_info_points_${suffix}`);
+        const offsetEl = document.getElementById(`hsqc_cal_offset_${suffix}`);
+
+        if (axisEl) axisEl.innerText = info.axis;
+        if (nucEl) nucEl.innerText = info.normNuc;
+        if (ptsEl) ptsEl.innerText = info.pts ? info.pts.toLocaleString() : '-';
+        if (swEl) swEl.innerText = info.sw_hz > 0 ? `${formatNumber(info.sw_hz, 2)} Hz` : '-';
+        if (frqEl) frqEl.innerText = info.frq > 0 ? `${formatNumber(info.frq, 3)} MHz` : '-';
+        if (ppmEl) {
+            if (info.start !== undefined && info.end !== undefined) {
+                ppmEl.innerText = `${info.start.toFixed(3)} to ${info.end.toFixed(3)} ppm (Δ ${info.width_ppm.toFixed(3)} ppm)`;
+            } else {
+                ppmEl.innerText = '-';
+            }
+        }
+        if (hzEl) {
+            if (info.start !== undefined && info.end !== undefined && info.frq > 0) {
+                hzEl.innerText = `${formatNumber(info.start * info.frq, 1)} to ${formatNumber(info.end * info.frq, 1)} Hz (SW: ${formatNumber(info.sw_hz, 1)} Hz)`;
+            } else {
+                hzEl.innerText = info.sw_hz > 0 ? `SW: ${formatNumber(info.sw_hz, 1)} Hz` : '-';
+            }
+        }
+        if (offsetEl) {
+            const sign = info.cal_shift > 0 ? '+' : '';
+            const shiftText = `Total: ${sign}${info.cal_shift.toFixed(3)} ppm`;
+            if (Math.abs(info.cal_shift) > 1e-6) {
+                offsetEl.style.color = '#9a3412';
+                offsetEl.innerHTML = `${shiftText} <button type="button" onclick="reset_hsqc_shift('${info.normNuc}')" style="margin-left:4px; padding:1px 5px; font-size:11px; background:#fee2e2; color:#991b1b; border:1px solid #fca5a5; border-radius:3px; cursor:pointer;" title="Reset ${info.normNuc} calibration">Reset</button>`;
+            } else {
+                offsetEl.style.color = '#64748b';
+                offsetEl.textContent = shiftText;
+            }
+        }
+    }
+}
+window.update_hsqc_spectrum_info = update_hsqc_spectrum_info;
+
+function apply_hsqc_delta_ppm(nucleus, delta_ppm, delta_hz) {
+    const info = get_hsqc_axis_info(nucleus);
+    if (!info || !hsqc_overlay_spectrum) return;
+
+    if (info.axis === 'x') {
+        hsqc_overlay_spectrum.x_ppm_start += delta_ppm;
+        if (typeof hsqc_overlay_spectrum.ref1 === 'number') hsqc_overlay_spectrum.ref1 += delta_hz;
+    } else {
+        hsqc_overlay_spectrum.y_ppm_start += delta_ppm;
+        if (typeof hsqc_overlay_spectrum.ref2 === 'number') hsqc_overlay_spectrum.ref2 += delta_hz;
+    }
+
+    if (info.normNuc === '1H') {
+        hsqc_overlay_spectrum._cal_shift_h = (hsqc_overlay_spectrum._cal_shift_h || 0) + delta_ppm;
+    } else {
+        hsqc_overlay_spectrum._cal_shift_n = (hsqc_overlay_spectrum._cal_shift_n || 0) + delta_ppm;
+    }
+
+    hsqc_overlay_spectrum_transposed = null;
+    refresh_hsqc_overlay_views();
+    update_hsqc_spectrum_info();
+
+    const statusElem = document.getElementById('shift_status_msg');
+    const signPpm = delta_ppm >= 0 ? `+${delta_ppm.toFixed(4)}` : delta_ppm.toFixed(4);
+    const signHz = delta_hz >= 0 ? `+${delta_hz.toFixed(2)}` : delta_hz.toFixed(2);
+    const msg = `Applied ${signPpm} ppm (${signHz} Hz) shift to 2D HSQC (${info.normNuc}).`;
+    if (statusElem) {
+        statusElem.style.color = '#15803d';
+        statusElem.innerText = msg;
+    }
+    if (typeof append_3d_log === 'function') {
+        append_3d_log(`[hsqc-shift] ${msg}`);
+    }
+}
+
+function apply_hsqc_shift(nucleus) {
+    if (!hsqc_overlay_spectrum) {
+        alert("No 2D HSQC overlay spectrum is loaded.");
+        return;
+    }
+
+    const info = get_hsqc_axis_info(nucleus);
+    if (!info) return;
+
+    const suffix = (info.normNuc === '1H') ? 'h' : 'n';
+    const inputElem = document.getElementById(`shift_val_hsqc_${suffix}`);
+    const unitElem = document.getElementById(`shift_unit_hsqc_${suffix}`);
+    const statusElem = document.getElementById('shift_status_msg');
+    if (!inputElem) return;
+
+    const rawVal = inputElem.value.trim();
+    if (rawVal === '') {
+        if (statusElem) {
+            statusElem.style.color = '#b91c1c';
+            statusElem.innerText = 'Please enter a shift amount.';
+        }
+        return;
+    }
+
+    const shiftVal = parseFloat(rawVal);
+    if (isNaN(shiftVal)) {
+        if (statusElem) {
+            statusElem.style.color = '#b91c1c';
+            statusElem.innerText = 'Please enter a valid numeric shift value.';
+        }
+        return;
+    }
+    if (shiftVal === 0) {
+        if (statusElem) {
+            statusElem.style.color = '#475569';
+            statusElem.innerText = 'Shift amount is 0; no change applied.';
+        }
+        return;
+    }
+
+    const unit = unitElem ? unitElem.value.toLowerCase() : 'ppm';
+    let delta_ppm = 0;
+    let delta_hz = 0;
+    if (unit === 'ppm') {
+        delta_ppm = shiftVal;
+        delta_hz = (info.frq > 0) ? (delta_ppm * info.frq) : 0;
+    } else if (unit === 'hz') {
+        if (!(info.frq > 0)) {
+            const errMsg = `Cannot apply Hz shift: Spectrometer frequency is missing for 2D HSQC ${info.normNuc}.`;
+            if (statusElem) {
+                statusElem.style.color = '#b91c1c';
+                statusElem.innerText = errMsg;
+            }
+            alert(errMsg);
+            return;
+        }
+        delta_hz = shiftVal;
+        delta_ppm = delta_hz / info.frq;
+    } else {
+        return;
+    }
+
+    apply_hsqc_delta_ppm(info.normNuc, delta_ppm, delta_hz);
+    inputElem.value = '';
+}
+window.apply_hsqc_shift = apply_hsqc_shift;
+
+function apply_hsqc_sw_shift(nucleus, multiplier) {
+    if (!hsqc_overlay_spectrum) {
+        alert("No 2D HSQC overlay spectrum is loaded.");
+        return;
+    }
+    const info = get_hsqc_axis_info(nucleus);
+    if (!info) return;
+    const sw_ppm = info.width_ppm > 0 ? info.width_ppm : ((info.frq > 0 && info.sw_hz > 0) ? (info.sw_hz / info.frq) : 0);
+    if (!(sw_ppm > 0)) {
+        alert(`Spectral width is unavailable for 2D HSQC ${info.normNuc}.`);
+        return;
+    }
+    const delta_ppm = multiplier * sw_ppm;
+    const delta_hz = (info.frq > 0) ? (delta_ppm * info.frq) : (multiplier * info.sw_hz);
+    apply_hsqc_delta_ppm(info.normNuc, delta_ppm, delta_hz);
+}
+window.apply_hsqc_sw_shift = apply_hsqc_sw_shift;
+
+function reset_hsqc_shift(nucleus) {
+    const info = get_hsqc_axis_info(nucleus);
+    if (!info || Math.abs(info.cal_shift) <= 1e-9) return;
+    const delta_ppm = -info.cal_shift;
+    const delta_hz = (info.frq > 0) ? (delta_ppm * info.frq) : 0;
+    apply_hsqc_delta_ppm(info.normNuc, delta_ppm, delta_hz);
+}
+window.reset_hsqc_shift = reset_hsqc_shift;
+
 /**
  * Returns the 2D HSQC spectrum (oriented to match plotDimX/plotDimY) if visible and
  * the target plot represents the 1H-15N plane; otherwise returns null.
@@ -11213,17 +11523,7 @@ function get_hsqc_overlay_for_plot(plotDimX, plotDimY) {
     }
 
     const plotNucX = get_3d_dim_nucleus_type(plotDimX, s0);
-    const rawHsqcDirect = (hsqc_overlay_spectrum.nucleus_direct || '').toUpperCase();
-    let hsqcNucX = '';
-    if (rawHsqcDirect.includes('15N') || rawHsqcDirect.includes('N15')) {
-        hsqcNucX = '15N';
-    } else if (rawHsqcDirect.includes('1H') || rawHsqcDirect.includes('H1')) {
-        hsqcNucX = '1H';
-    } else {
-        const centerX = hsqc_overlay_spectrum.x_ppm_start +
-            hsqc_overlay_spectrum.x_ppm_step * hsqc_overlay_spectrum.n_direct * 0.5;
-        hsqcNucX = (centerX >= 95 && centerX <= 140) ? '15N' : '1H';
-    }
+    const hsqcNucX = hsqc_overlay_spectrum._hsqc_direct_nucleus || detect_hsqc_direct_nucleus(hsqc_overlay_spectrum);
 
     if (plotNucX === hsqcNucX) {
         return hsqc_overlay_spectrum;
