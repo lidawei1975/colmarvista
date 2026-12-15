@@ -161,14 +161,14 @@ def get_plot_output_paths(spec_path, kind):
     }
 
 
-def get_3d_positive_only_setting(spec_name):
+def get_3d_polarity_mode(spec_name):
     """
-    Determines whether 3D peak picking/fitting should use positive-only mode based on experiment name.
-    Returns (positive_only: bool, reason: str).
-
-    - Positive-only (True): HN(CO)CACB / CBCA(CO)NH, HN(CO)CA, HN(CA)CA / HNCACO, HNCA, HNCO
-    - Keep negative peaks (False): HNCACB / HN(CA)CB, CBCANH
-    - Other 3D spectra default to True (matching index_3d.html).
+    Determines the 3D peak-picking polarity mode based on the experiment name.
+    Returns (mode: str, reason: str), where mode is one of:
+      - 'best-polarity': run positive-only on original AND after 180-degree flip, keep more peaks
+                         (HN(CO)CACB / CBCA(CO)NH, which may have all-negative instead of all-positive peaks)
+      - 'allow-negative': keep negative peaks in a single run (HNCACB / HN(CA)CB, CBCANH)
+      - 'positive-only': positive peaks only (HNCA, HN(CO)CA, HNCO, HNCACA / HNCACO, and default)
     """
     stem = get_spectrum_stem(spec_name)
     norm = re.sub(r"[^a-z0-9]+", "", stem.lower())
@@ -176,19 +176,19 @@ def get_3d_positive_only_setting(spec_name):
     # Check CO-relayed CACB experiments first so they don't match shorter substrings
     for tag in ("hncocacb", "cbcaconh"):
         if tag in norm:
-            return True, tag
+            return "best-polarity", tag
 
     # Keep negative peaks for HNCACB / CBCANH
     for tag in ("hncacb", "cbcanh"):
         if tag in norm:
-            return False, tag
+            return "allow-negative", tag
 
     # Positive-only backbone experiments
     for tag in ("hncoca", "hncaca", "hncaco", "hnca", "hnco"):
         if tag in norm:
-            return True, tag
+            return "positive-only", tag
 
-    return True, "default"
+    return "positive-only", "default"
 
 
 def inspect_spectrum_file(file_path):
@@ -424,6 +424,49 @@ def count_2d_peaks(peaks_text):
     return count
 
 
+def _execute_3d_peak_fit_pass(page, timeout_seconds):
+    """Triggers a single 3D peak picking & fitting pass on the loaded page and returns (peaks_text, num_peaks)."""
+    page.evaluate("""() => {
+        window.fitted_peaks_text_data = null;
+        const dlBtn = document.getElementById('button_download_peaks_list');
+        if (dlBtn) dlBtn.disabled = true;
+        if (typeof run_peak_fit_3d_workflow === 'function') {
+            run_peak_fit_3d_workflow();
+        } else {
+            const btn = document.getElementById('button_peak_fit_3d');
+            if (btn) btn.click();
+        }
+    }""")
+
+    fit_start = time.time()
+    last_fit_status = ""
+    while True:
+        if time.time() - fit_start > timeout_seconds:
+            raise TimeoutError(f"3D peak picking & fitting timed out after {timeout_seconds}s.")
+
+        msg = page.evaluate("() => (document.getElementById('webassembly_message') ? document.getElementById('webassembly_message').innerText : '')")
+        if msg and msg != last_fit_status:
+            print(f"  [Fit Status] {msg}")
+            last_fit_status = msg
+            if msg.startswith("Peak picking/fitting failed:") or msg.startswith("Error:"):
+                raise RuntimeError(f"3D peak fitting error: {msg}")
+
+        is_fit_done = page.evaluate("""() => {
+            const dlBtn = document.getElementById('button_download_peaks_list');
+            const hasText = typeof window.fitted_peaks_text_data === 'string' && window.fitted_peaks_text_data.length > 0;
+            const emptyComplete = (typeof window.fitted_peaks_text_data === 'string') && dlBtn && !dlBtn.disabled;
+            return (dlBtn && !dlBtn.disabled && hasText) || emptyComplete;
+        }""")
+        if is_fit_done:
+            print(f"[3D] Peak picking & fitting completed in {time.time() - fit_start:.1f}s!")
+            break
+
+        page.wait_for_timeout(1000)
+
+    peaks_text = page.evaluate("() => window.fitted_peaks_text_data || ''")
+    return peaks_text, count_3d_peaks(peaks_text)
+
+
 def process_3d_spectrum(
     context,
     port,
@@ -441,8 +484,10 @@ def process_3d_spectrum(
     spec_start = time.time()
     app_url = f"http://127.0.0.1:{port}/index_3d.html"
     if positive_only is None:
-        positive_only, pos_reason = get_3d_positive_only_setting(spec_item["name"])
+        polarity_mode, pos_reason = get_3d_polarity_mode(spec_item["name"])
+        positive_only = polarity_mode != "allow-negative"
     else:
+        polarity_mode = "positive-only" if positive_only else "allow-negative"
         pos_reason = "override"
     page = context.new_page()
     dialogs = attach_page_listeners(page, "3D")
@@ -578,49 +623,75 @@ def process_3d_spectrum(
             if effective_hn and effective_hn.get("enabled")
             else ", HN cutoff: disabled"
         )
-        pos_desc = f", positive_only={'yes' if effective_hn.get('positiveOnly') else 'no'} ({pos_reason})"
+        pos_desc = (
+            f", polarity=auto(pos vs flipped, positive_only={'yes' if effective_hn.get('positiveOnly') else 'no'}) ({pos_reason})"
+            if polarity_mode == "best-polarity"
+            else f", positive_only={'yes' if effective_hn.get('positiveOnly') else 'no'} ({pos_reason})"
+        )
         print(f"[3D] Running peak picking and iterative fitting (cutoff={peak_cutoff}{cutoff_desc}{pos_desc})...")
-        page.evaluate("""() => {
-            window.fitted_peaks_text_data = null;
-            if (typeof run_peak_fit_3d_workflow === 'function') {
-                run_peak_fit_3d_workflow();
-            } else {
-                const btn = document.getElementById('button_peak_fit_3d');
-                if (btn) btn.click();
-            }
-        }""")
 
-        fit_start = time.time()
-        last_fit_status = ""
-        while True:
-            if time.time() - fit_start > timeout_seconds:
-                raise TimeoutError(f"3D peak picking & fitting timed out after {timeout_seconds}s.")
+        if polarity_mode == "best-polarity":
+            print("[3D] Pass 1/2: positive-only on original spectrum polarity...")
+            peaks_text_pos, num_pos = _execute_3d_peak_fit_pass(page, timeout_seconds)
 
-            msg = page.evaluate("() => (document.getElementById('webassembly_message') ? document.getElementById('webassembly_message').innerText : '')")
-            if msg and msg != last_fit_status:
-                print(f"  [Fit Status] {msg}")
-                last_fit_status = msg
-                if msg.startswith("Peak picking/fitting failed:") or msg.startswith("Error:"):
-                    raise RuntimeError(f"3D peak fitting error: {msg}")
-
-            is_fit_done = page.evaluate("""() => {
-                const dlBtn = document.getElementById('button_download_peaks_list');
-                const hasText = typeof window.fitted_peaks_text_data === 'string' && window.fitted_peaks_text_data.length > 0;
-                const emptyComplete = (typeof window.fitted_peaks_text_data === 'string') && dlBtn && !dlBtn.disabled;
-                return (dlBtn && !dlBtn.disabled && hasText) || emptyComplete;
+            print("[3D] Pass 2/2: flipping 180 deg and running positive-only (negative peaks)...")
+            page.evaluate("""() => {
+                if (typeof flip_direct_phase_180 === 'function') {
+                    flip_direct_phase_180();
+                } else {
+                    const btn = document.getElementById('button_flip_direct_180');
+                    if (btn) btn.click();
+                }
             }""")
-            if is_fit_done:
-                print(f"[3D] Peak picking & fitting completed in {time.time() - fit_start:.1f}s!")
-                break
+            page.wait_for_timeout(300)
+            peaks_text_neg, num_neg = _execute_3d_peak_fit_pass(page, timeout_seconds)
 
-            page.wait_for_timeout(1000)
+            if num_neg > num_pos:
+                print(
+                    f"[3D] Polarity comparison: original positive={num_pos} peaks, "
+                    f"flipped(negative)={num_neg} peaks -> keeping flipped/negative set ({num_neg} peaks)."
+                )
+                peaks_text = peaks_text_neg
+                num_peaks = num_neg
+            else:
+                print(
+                    f"[3D] Polarity comparison: original positive={num_pos} peaks, "
+                    f"flipped(negative)={num_neg} peaks -> keeping original positive set ({num_pos} peaks)."
+                )
+                peaks_text = peaks_text_pos
+                num_peaks = num_pos
+                # Restore original polarity and Pass 1 peaks/theoretical volume for 3D PNG export
+                page.evaluate("""(savedPeaksText) => {
+                    if (typeof flip_direct_phase_180 === 'function') {
+                        flip_direct_phase_180();
+                    } else {
+                        const btn = document.getElementById('button_flip_direct_180');
+                        if (btn) btn.click();
+                    }
+                    window.fitted_peaks_text_data = savedPeaksText;
+                    const dlBtn = document.getElementById('button_download_peaks_list');
+                    if (dlBtn) dlBtn.disabled = false;
+                    if (typeof parse_peaks_text === 'function' && savedPeaksText) {
+                        const peaks = parse_peaks_text(savedPeaksText);
+                        if (peaks.length > 0) {
+                            theoretical_peaks_data = peaks;
+                            if (typeof update_peaks_table_3d === 'function') update_peaks_table_3d();
+                            if (peaks.some(p => p.has_shape) && typeof generate_theoretical_volume === 'function') {
+                                generate_theoretical_volume(peaks);
+                                if (typeof generate_projection_spectrum === 'function') generate_projection_spectrum();
+                            } else {
+                                theoretical_spectra_3d = [];
+                            }
+                        }
+                    }
+                }""", peaks_text_pos)
+        else:
+            peaks_text, num_peaks = _execute_3d_peak_fit_pass(page, timeout_seconds)
 
-        peaks_text = page.evaluate("() => window.fitted_peaks_text_data || ''")
         output_path = spec_item['output_txt']
         with open(output_path, "w", encoding="utf-8") as f:
             f.write(peaks_text)
 
-        num_peaks = count_3d_peaks(peaks_text)
         print(f"[Output] Saved {output_path} ({num_peaks} peaks)")
 
         exp_png_path = None
@@ -1049,8 +1120,13 @@ def run_folder_workflow(
         out_name = os.path.basename(item['output_txt'])
         extra = ""
         if item["kind"] == "3d":
-            pos_only, pos_reason = get_3d_positive_only_setting(item["name"])
-            extra = f", {'positive-only' if pos_only else 'keep-negative'} [{pos_reason}]"
+            polarity_mode, pos_reason = get_3d_polarity_mode(item["name"])
+            mode_label = {
+                "best-polarity": "auto-polarity (pos vs flipped)",
+                "allow-negative": "keep-negative",
+                "positive-only": "positive-only",
+            }[polarity_mode]
+            extra = f", {mode_label} [{pos_reason}]"
         print(f"  {idx}. [{item['kind'].upper()}] {item['name']} ({dims}, {item['size_mb']:.2f} MB{extra}) -> {out_name}")
     print("=" * 78)
 
