@@ -560,6 +560,7 @@ function create_ft3_buffer() {
     // Fast Option A: if master buffer is valid real data, clone directly via single memory copy
     if (window.master_3d_buffer && !has_ri && !has_ir && !has_ii &&
         s0.raw_data && s0.raw_data.buffer === window.master_3d_buffer &&
+        s0.raw_data.byteOffset === header_byte_size &&
         window.master_3d_buffer.byteLength >= total_byte_size) {
         const cloned = window.master_3d_buffer.slice(0, total_byte_size);
         if (s0.header && s0.header.length >= 512) {
@@ -973,6 +974,235 @@ function is_spectra_3d_majority_negative() {
 }
 window.is_spectra_3d_majority_negative = is_spectra_3d_majority_negative;
 
+/**
+ * Reads the raw axis label for a 3D dimension ('x', 'y', or 'z') from last_fid_nuclei or NMRPipe header.
+ *
+ * @param {string} dim - 'x', 'y', or 'z'
+ * @param {object} s0 - Reference 3D spectrum plane object
+ * @returns {string} Raw axis label (trimmed) or ''
+ */
+function get_3d_dim_raw_label(dim, s0) {
+    const normDim = String(dim || '').toLowerCase();
+    const cached = (window.last_fid_nuclei && window.last_fid_nuclei[normDim])
+        ? String(window.last_fid_nuclei[normDim]).replace(/[\x00-\x1F\x7F-\x9F<>]/g, '').trim()
+        : '';
+    if (cached) return cached;
+
+    if (s0 && s0.header) {
+        const dimOrderIdx = normDim === 'x' ? 24 : (normDim === 'y' ? 25 : (normDim === 'z' ? 26 : -1));
+        if (dimOrderIdx !== -1) {
+            const dimNum = Math.round(s0.header[dimOrderIdx]);
+            const labelWord = dimNum === 1 ? 18 : (dimNum === 2 ? 16 : (dimNum === 3 ? 20 : (dimNum === 4 ? 22 : -1)));
+            if (labelWord !== -1 && s0.header.buffer) {
+                try {
+                    const byteOffset = (s0.header.byteOffset || 0) + labelWord * 4;
+                    if (byteOffset + 8 <= s0.header.buffer.byteLength) {
+                        const uint8 = new Uint8Array(s0.header.buffer, byteOffset, 8);
+                        let str = '';
+                        for (let i = 0; i < 8; i++) {
+                            if (uint8[i] === 0) break;
+                            str += String.fromCharCode(uint8[i]);
+                        }
+                        return str.replace(/[\x00-\x1F\x7F-\x9F<>]/g, '').trim();
+                    }
+                } catch (e) {
+                    // Ignore header label decode failure
+                }
+            }
+        }
+    }
+    return '';
+}
+
+/**
+ * Checks whether a raw axis label explicitly denotes an amide HN proton dimension.
+ *
+ * @param {string} label - Raw axis label
+ * @returns {boolean}
+ */
+function is_hn_axis_label(label) {
+    const clean = String(label || '').replace(/[\x00-\x1F\x7F-\x9F<>]/g, '').trim().toUpperCase();
+    return /^(?:1?H_?N\d*|H1_?N\d*|HN\d*|H\(?N\)?)$/.test(clean);
+}
+
+/**
+ * Automatically detects the target axis ('x', 'y', or 'z') for HN cutoff.
+ * Skips (returns axis: null) if no 15N dimension is present (e.g. 13C-only / 13C-NOESY).
+ * When 15N is present, prioritizes an explicit HN label among 1H axes, then falls back
+ * to the direct dimension ('x' if 1H, else the first 1H axis).
+ *
+ * @param {object} s0 - Reference 3D spectrum plane object
+ * @returns {{ axis: string|null, reason: string, label: string }}
+ */
+function detect_hn_dimension_3d(s0) {
+    if (!s0) {
+        return { axis: null, reason: 'no_spectrum', label: '' };
+    }
+
+    const dims = ['x', 'y', 'z'];
+    const nucTypes = {};
+    const rawLabels = {};
+    for (const d of dims) {
+        nucTypes[d] = get_3d_dim_nucleus_type(d, s0);
+        rawLabels[d] = get_3d_dim_raw_label(d, s0);
+    }
+
+    const has15N = dims.some(d => nucTypes[d] === '15N');
+    if (!has15N) {
+        return { axis: null, reason: 'no_15n', label: '' };
+    }
+
+    const hDims = dims.filter(d => nucTypes[d] === '1H');
+    if (hDims.length === 0) {
+        return { axis: null, reason: 'no_1h', label: '' };
+    }
+
+    // 1. Prefer an explicit HN label among 1H axes (e.g. HN, 1HN, H_N)
+    const hnLabeled = hDims.filter(d => is_hn_axis_label(rawLabels[d]));
+    if (hnLabeled.length > 0) {
+        const chosen = hnLabeled.includes('x') ? 'x' : hnLabeled[0];
+        return { axis: chosen, reason: 'hn_label', label: rawLabels[chosen] };
+    }
+
+    // 2. Fall back to the direct dimension ('x') if it is 1H, otherwise the first 1H axis
+    if (hDims.includes('x')) {
+        return { axis: 'x', reason: 'direct_dim', label: rawLabels.x };
+    }
+    return { axis: hDims[0], reason: 'single_or_first_1h', label: rawLabels[hDims[0]] };
+}
+
+/**
+ * Resolves which axis (or null to skip) should be used for HN cutoff based on UI mode ('auto'|'x'|'y'|'z').
+ *
+ * @param {string} dimMode - 'auto', 'x', 'y', or 'z'
+ * @param {object} s0 - Reference 3D spectrum plane object
+ * @returns {{ axis: string|null, reason: string, label: string }}
+ */
+function resolve_hn_cutoff_axis_3d(dimMode, s0) {
+    const mode = String(dimMode || 'auto').trim().toLowerCase();
+    if (mode === 'x' || mode === 'y' || mode === 'z') {
+        return { axis: mode, reason: 'manual', label: get_3d_dim_raw_label(mode, s0) };
+    }
+    return detect_hn_dimension_3d(s0);
+}
+
+/**
+ * Automatically sets #select_hn_cutoff_dim to 'x', 'y', or 'z' (or unchecks #check_hn_cutoff
+ * when no 15N dimension is present) after a 3D spectrum finishes loading.
+ *
+ * @param {object} s0 - Reference 3D spectrum plane object
+ */
+function auto_configure_hn_cutoff_ui(s0) {
+    const checkCutoff = document.getElementById("check_hn_cutoff");
+    const inputStart = document.getElementById("input_hn_cutoff_start");
+    const inputEnd = document.getElementById("input_hn_cutoff_end");
+    const selectDim = document.getElementById("select_hn_cutoff_dim");
+    if (!checkCutoff || !selectDim) return;
+
+    const detected = detect_hn_dimension_3d(s0);
+    if (detected && detected.axis) {
+        selectDim.value = detected.axis;
+        checkCutoff.checked = true;
+        if (inputStart) inputStart.disabled = false;
+        if (inputEnd) inputEnd.disabled = false;
+        selectDim.disabled = false;
+        const labelNote = detected.label ? `, label=${detected.label}` : '';
+        append_3d_log(`[main] HN cutoff axis automatically set to ${detected.axis.toUpperCase()} (${detected.reason}${labelNote}).`);
+    } else {
+        checkCutoff.checked = false;
+        if (inputStart) inputStart.disabled = true;
+        if (inputEnd) inputEnd.disabled = true;
+        selectDim.disabled = true;
+        const first1H = ['x', 'y', 'z'].find(d => get_3d_dim_nucleus_type(d, s0) === '1H');
+        if (first1H) selectDim.value = first1H;
+        const reasonMsg = (detected && detected.reason === 'no_15n')
+            ? "no 15N dimension detected (e.g. 13C-only spectrum)"
+            : "no 1H dimension detected";
+        append_3d_log(`[main] HN cutoff automatically unchecked: ${reasonMsg}.`);
+    }
+}
+
+/**
+ * Filters 3D peak list text by excluding peaks whose HN chemical shift along `axis` falls in [min_ppm, max_ppm].
+ * @param {string} text - Peak list text
+ * @param {number} min_ppm - Minimum chemical shift of exclusion range
+ * @param {number} max_ppm - Maximum chemical shift of exclusion range
+ * @param {string} [axis='x'] - Target axis ('x', 'y', or 'z')
+ * @returns {string} Filtered peak list text
+ */
+function filter_peaks_string_by_hn_cutoff(text, min_ppm, max_ppm, axis = 'x') {
+    if (!text || typeof text !== 'string') return text;
+    const normAxis = ['x', 'y', 'z'].includes(String(axis || '').toLowerCase()) ? String(axis).toLowerCase() : 'x';
+    const prefix = normAxis.toUpperCase();
+    const ppmCol = `${prefix}_Center_ppm`;
+    const idxCol = `${prefix}_Center`;
+    const startProp = `${normAxis}_ppm_start`;
+    const stepProp = `${normAxis}_ppm_step`;
+
+    let lines = text.split('\n');
+    let filteredLines = [];
+    let header_map = null;
+    let removed_count = 0;
+    const s0 = (typeof spectra_3d !== 'undefined' && spectra_3d && spectra_3d.length > 0) ? spectra_3d[0] : null;
+
+    for (let line of lines) {
+        let trimmed = line.trim();
+        if (!trimmed || trimmed.startsWith("#")) {
+            filteredLines.push(line);
+            continue;
+        }
+
+        let parts = trimmed.split(/\s+/);
+
+        if (!header_map) {
+            let is_format1 = parts.includes("Partition") && parts.includes("Peak") && parts.includes("Amplitude") && parts.includes("X_Center") && parts.includes("X_FWHH");
+            let is_format2 = parts.includes("X_Center") && parts.includes("Y_Center") && parts.includes("Z_Center") && parts.includes("X_Center_ppm") && parts.includes("Height");
+            let is_format3 = parts.includes("Peak") && parts.includes("Amplitude") && parts.includes("X_Center");
+
+            if (is_format1 || is_format2 || is_format3) {
+                header_map = {};
+                parts.forEach((col, idx) => {
+                    header_map[col] = idx;
+                });
+            }
+            filteredLines.push(line);
+            continue;
+        }
+
+        if (trimmed.startsWith("=") || trimmed.startsWith("-") || trimmed.startsWith("Rank") || trimmed.startsWith("Peak")) {
+            filteredLines.push(line);
+            continue;
+        }
+
+        let axis_ppm = undefined;
+        if (header_map[ppmCol] !== undefined && header_map[ppmCol] < parts.length) {
+            let val = parseFloat(parts[header_map[ppmCol]]);
+            if (!isNaN(val)) axis_ppm = val;
+        }
+
+        if (axis_ppm === undefined && header_map[idxCol] !== undefined && header_map[idxCol] < parts.length && s0) {
+            let val = parseFloat(parts[header_map[idxCol]]);
+            if (!isNaN(val) && typeof s0[startProp] === 'number' && typeof s0[stepProp] === 'number') {
+                axis_ppm = s0[startProp] + val * s0[stepProp];
+            }
+        }
+
+        if (axis_ppm !== undefined && axis_ppm >= min_ppm && axis_ppm <= max_ppm) {
+            removed_count++;
+            continue; // Exclude peak in cutoff range
+        }
+
+        filteredLines.push(line);
+    }
+
+    if (removed_count > 0) {
+        append_3d_log(`[main] HN cutoff (${prefix} axis) filtered out ${removed_count} peak(s) in range ${min_ppm.toFixed(2)}–${max_ppm.toFixed(2)} ppm.`);
+        console.log(`[main] HN cutoff (${prefix} axis) filtered out ${removed_count} peak(s) in range ${min_ppm.toFixed(2)}–${max_ppm.toFixed(2)} ppm.`);
+    }
+
+    return filteredLines.join('\n');
+}
+
 async function run_peak_fit_3d_workflow() {
     if (!spectra_3d || spectra_3d.length === 0) {
         alert("No spectrum loaded to run peak picking/fitting.");
@@ -990,16 +1220,137 @@ async function run_peak_fit_3d_workflow() {
             throw new Error("Failed to compile currently loaded spectrum to an FT3 buffer.");
         }
 
+        let s0 = spectra_3d[0];
+
+        let newPeakCutoff = 0.4;
+        let cutoff_input = document.getElementById("input_new_peak_cutoff");
+        if (cutoff_input) {
+            newPeakCutoff = parseFloat(cutoff_input.value);
+            if (isNaN(newPeakCutoff)) newPeakCutoff = 0.4;
+        }
+
+        // HN dimension cutoff region (e.g. 5.5 to 4.5 ppm water region suppression)
+        let hnCutoffEnabled = false;
+        let hnCutoffStart = 5.5;
+        let hnCutoffEnd = 4.5;
+        let hnCutoffMin = 4.5;
+        let hnCutoffMax = 5.5;
+        let hnCutoffDimMode = 'auto';
+
+        const checkCutoff = document.getElementById("check_hn_cutoff");
+        const inputCutoffStart = document.getElementById("input_hn_cutoff_start");
+        const inputCutoffEnd = document.getElementById("input_hn_cutoff_end");
+        const selectCutoffDim = document.getElementById("select_hn_cutoff_dim");
+
+        if (checkCutoff && checkCutoff.checked) {
+            hnCutoffEnabled = true;
+            if (inputCutoffStart && !isNaN(parseFloat(inputCutoffStart.value))) {
+                hnCutoffStart = parseFloat(inputCutoffStart.value);
+            }
+            if (inputCutoffEnd && !isNaN(parseFloat(inputCutoffEnd.value))) {
+                hnCutoffEnd = parseFloat(inputCutoffEnd.value);
+            }
+            if (selectCutoffDim && selectCutoffDim.value) {
+                hnCutoffDimMode = String(selectCutoffDim.value).toLowerCase();
+            }
+            hnCutoffMin = Math.min(hnCutoffStart, hnCutoffEnd);
+            hnCutoffMax = Math.max(hnCutoffStart, hnCutoffEnd);
+        }
+
+        let hnCutoffAxis = null;
+        let hnCutoffActive = false;
+        if (hnCutoffEnabled) {
+            const resolved = resolve_hn_cutoff_axis_3d(hnCutoffDimMode, s0);
+            if (!resolved || !resolved.axis) {
+                const reasonMsg = resolved && resolved.reason === 'no_15n'
+                    ? "no 15N dimension detected (e.g. 13C-only spectrum)"
+                    : "no 1H dimension detected";
+                append_3d_log(`[main] HN cutoff (${hnCutoffDimMode}) skipped: ${reasonMsg}.`);
+            } else {
+                hnCutoffAxis = resolved.axis;
+                const nz = spectra_3d.length;
+                const ny = s0.n_indirect;
+                const nx = s0.n_direct;
+                const axisStart = hnCutoffAxis === 'x' ? s0.x_ppm_start : (hnCutoffAxis === 'y' ? s0.y_ppm_start : s0.z_ppm_start);
+                const axisStep = hnCutoffAxis === 'x' ? s0.x_ppm_step : (hnCutoffAxis === 'y' ? s0.y_ppm_step : s0.z_ppm_step);
+                const axisLen = hnCutoffAxis === 'x' ? nx : (hnCutoffAxis === 'y' ? ny : nz);
+
+                if (typeof axisStart === 'number' && typeof axisStep === 'number' && axisStep !== 0 && axisLen > 0) {
+                    hnCutoffActive = true;
+                    const idx1 = Math.round((hnCutoffMin - axisStart) / axisStep);
+                    const idx2 = Math.round((hnCutoffMax - axisStart) / axisStep);
+                    const idxLow = Math.max(0, Math.min(idx1, idx2));
+                    const idxHigh = Math.min(axisLen - 1, Math.max(idx1, idx2));
+
+                    if (idxLow <= idxHigh) {
+                        const floatView = new Float32Array(buffer);
+                        const has_ri = s0.raw_data_ri && s0.raw_data_ri.length > 0;
+                        const has_ir = s0.raw_data_ir && s0.raw_data_ir.length > 0;
+                        const has_ii = s0.raw_data_ii && s0.raw_data_ii.length > 0;
+                        let parts_per_trace = 1;
+                        if (has_ri) parts_per_trace++;
+                        if (has_ir) parts_per_trace++;
+                        if (has_ii) parts_per_trace++;
+
+                        const trace_len = nx * parts_per_trace;
+                        if (hnCutoffAxis === 'x') {
+                            for (let z = 0; z < nz; z++) {
+                                for (let y = 0; y < ny; y++) {
+                                    const trace_offset = 512 + (z * ny + y) * trace_len;
+                                    for (let x = idxLow; x <= idxHigh; x++) {
+                                        floatView[trace_offset + x] = 0.0;
+                                        for (let p = 1; p < parts_per_trace; p++) {
+                                            floatView[trace_offset + p * nx + x] = 0.0;
+                                        }
+                                    }
+                                }
+                            }
+                        } else if (hnCutoffAxis === 'y') {
+                            for (let z = 0; z < nz; z++) {
+                                for (let y = idxLow; y <= idxHigh; y++) {
+                                    const rowStart = 512 + (z * ny + y) * trace_len;
+                                    floatView.fill(0.0, rowStart, rowStart + trace_len);
+                                }
+                            }
+                        } else if (hnCutoffAxis === 'z') {
+                            const planeLen = ny * trace_len;
+                            for (let z = idxLow; z <= idxHigh; z++) {
+                                const planeStart = 512 + z * planeLen;
+                                floatView.fill(0.0, planeStart, planeStart + planeLen);
+                            }
+                        }
+                        const actual_ppm_start = (axisStart + idxLow * axisStep).toFixed(3);
+                        const actual_ppm_end = (axisStart + idxHigh * axisStep).toFixed(3);
+                        const labelNote = resolved.label ? `, label=${resolved.label}` : '';
+                        append_3d_log(`[main] HN cutoff active on ${hnCutoffAxis.toUpperCase()} axis (${resolved.reason}${labelNote}): zeroed region ${hnCutoffMin.toFixed(2)}–${hnCutoffMax.toFixed(2)} ppm (indices ${idxLow}..${idxHigh}, ~${actual_ppm_start}..${actual_ppm_end} ppm) in spectrum buffer.`);
+                    }
+                }
+            }
+        }
+
+        window.last_3d_hn_cutoff = {
+            enabled: hnCutoffActive,
+            axis: hnCutoffAxis,
+            min_ppm: hnCutoffMin,
+            max_ppm: hnCutoffMax
+        };
         const ft3Bytes = new Uint8Array(buffer);
         append_3d_log(`[main] Posting pick_and_fit_3d job to worker with buffer size ${ft3Bytes.length} bytes...`);
         document.getElementById("webassembly_message").innerText = "Peak picking & fitting in progress (iterative fitting partitions)...";
 
+        const positiveOnlyEl = document.getElementById("check_peak_fit_positive_only");
+        const secondPassEl = document.getElementById("check_peak_fit_second_pass");
+
         get_or_create_web_worker_3d().postMessage({
             "#sym:webassembly_job ": "pick_and_fit_3d",
-            ft3Bytes,
-            positiveOnly: document.getElementById("check_peak_fit_positive_only").checked,
-            runWeakPass: document.getElementById("check_peak_fit_second_pass").checked,
-            newPeakCutoff: document.getElementById("input_new_peak_cutoff").valueAsNumber
+            ft3Bytes: ft3Bytes,
+            positiveOnly: positiveOnlyEl ? positiveOnlyEl.checked : true,
+            runWeakPass: secondPassEl ? secondPassEl.checked : false,
+            newPeakCutoff: newPeakCutoff,
+            hnCutoffEnabled: hnCutoffActive,
+            hnCutoffAxis: hnCutoffAxis || 'x',
+            hnCutoffMin: hnCutoffMin,
+            hnCutoffMax: hnCutoffMax
         }, [ft3Bytes.buffer]);
 
     } catch (err) {
@@ -3655,7 +4006,7 @@ async function load_ft3_file() {
         return;
     }
 
-    let isNmrPipe = ext.match(/^ft[a-z0-9]?$/i);
+    let isNmrPipe = ext.match(/^ft[a-z0-9]?$/i) || ext === 'pipe';
 
     if (isNmrPipe) {
         await load_ft3_file_impl(file);
@@ -3954,6 +4305,7 @@ async function load_sparky_3d_file_impl(file) {
             extract_nuclei_from_spectrum(spectra_3d[0]);
             // Initialize main plot with dimensions from the first slice
             init_main_plot(spectra_3d[0]);
+            auto_configure_hn_cutoff_ui(spectra_3d[0]);
 
             update_global_noise_level();
             // Draw first slice
@@ -4120,6 +4472,7 @@ async function load_ft3_file_impl(file) {
             extract_nuclei_from_spectrum(spectra_3d[0]);
             // Initialize the main plot now that we have data dimensions from the first slice
             init_main_plot(spectra_3d[0]);
+            auto_configure_hn_cutoff_ui(spectra_3d[0]);
 
             update_global_noise_level();
             // Draw first slice
@@ -4270,6 +4623,7 @@ async function load_raw_3d_file_impl(file) {
 
             // Initialize the main plot with dimensions from the first slice
             init_main_plot(spectra_3d[0]);
+            auto_configure_hn_cutoff_ui(spectra_3d[0]);
 
             update_global_noise_level();
             // Draw first slice
@@ -4354,6 +4708,7 @@ async function load_files() {
             extract_nuclei_from_spectrum(spectra_3d[0]);
             // Initialize the main plot now that we have data dimensions from the first slice
             init_main_plot(spectra_3d[0]);
+            auto_configure_hn_cutoff_ui(spectra_3d[0]);
 
             update_global_noise_level();
             // Draw first slice
@@ -6216,10 +6571,13 @@ function get_3d_dim_nucleus_type(dim, s0) {
     let nuc = (window.last_fid_nuclei && window.last_fid_nuclei[dim])
         ? String(window.last_fid_nuclei[dim]).trim().toUpperCase()
         : '';
+    if (!nuc) {
+        nuc = get_3d_dim_raw_label(dim, s0).toUpperCase();
+    }
     if (nuc) {
         if (nuc.includes('15N') || nuc.includes('N15') || nuc === 'N' || nuc === 'NH') return '15N';
         if (nuc.includes('13C') || nuc.includes('C13') || nuc === 'C' || nuc === 'CA' || nuc === 'CB' || nuc === 'CO') return '13C';
-        if (nuc.includes('1H') || nuc.includes('H1') || nuc === 'H' || nuc === 'HN') return '1H';
+        if (nuc.includes('1H') || nuc.includes('H1') || nuc === 'H' || nuc === 'HN' || /^H_?N\d*$|^HN\d*$/i.test(nuc) || nuc === 'HA' || nuc === 'HC') return '1H';
     }
 
     if (s0) {
@@ -6232,12 +6590,13 @@ function get_3d_dim_nucleus_type(dim, s0) {
             return 0;
         };
         const frq_x = s0.frq1 || getDimHeaderVal(24, 218, 119, 10);
-        let frq_dim = frq_x;
-        if (dim === 'y') frq_dim = s0.frq2 || getDimHeaderVal(25, 218, 119, 10);
-        else if (dim === 'z') frq_dim = s0.frq3 || getDimHeaderVal(26, 218, 119, 10);
+        const frq_y = s0.frq2 || getDimHeaderVal(25, 218, 119, 10);
+        const frq_z = s0.frq3 || getDimHeaderVal(26, 218, 119, 10);
+        const maxFrq = Math.max(frq_x || 0, frq_y || 0, frq_z || 0);
+        const frq_dim = (dim === 'y') ? frq_y : ((dim === 'z') ? frq_z : frq_x);
 
-        if (frq_x > 0 && frq_dim > 0) {
-            const ratio = frq_dim / frq_x;
+        if (maxFrq > 0 && frq_dim > 0) {
+            const ratio = frq_dim / maxFrq;
             if (ratio > 0.08 && ratio < 0.13) return '15N';
             if (ratio > 0.20 && ratio < 0.30) return '13C';
             if (ratio > 0.90 && ratio < 1.10) return '1H';
@@ -9102,8 +9461,16 @@ async function handle_webass_3d_message(e) {
 
         if (e.data.success && e.data.resultString) {
             let resultString = e.data.resultString;
+            let weakResultString = e.data.weakResultString;
+            const cutoffInfo = window.last_3d_hn_cutoff;
+            if (cutoffInfo && cutoffInfo.enabled && cutoffInfo.axis && typeof cutoffInfo.min_ppm === 'number' && typeof cutoffInfo.max_ppm === 'number') {
+                resultString = filter_peaks_string_by_hn_cutoff(resultString, cutoffInfo.min_ppm, cutoffInfo.max_ppm, cutoffInfo.axis);
+                if (weakResultString) {
+                    weakResultString = filter_peaks_string_by_hn_cutoff(weakResultString, cutoffInfo.min_ppm, cutoffInfo.max_ppm, cutoffInfo.axis);
+                }
+            }
             fitted_peaks_text_data = resultString;
-            set_weak_fitted_peaks_text(e.data.weakResultString);
+            set_weak_fitted_peaks_text(weakResultString);
             let dl_btn = document.getElementById("button_download_peaks_list");
             if (dl_btn) dl_btn.disabled = false;
             let toggle_btn = document.getElementById("button_toggle_peak_symbols");
@@ -9431,6 +9798,7 @@ async function handle_webass_3d_message(e) {
 
             // Keep initialization behavior consistent with .ft2/.ft3 file loaders.
             init_main_plot(spectra_3d[0]);
+            auto_configure_hn_cutoff_ui(spectra_3d[0]);
 
             update_global_noise_level();
 

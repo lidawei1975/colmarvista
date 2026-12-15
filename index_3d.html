@@ -228,7 +228,7 @@
                             <div class="drop-area input-section" id="drop_area_ft3">
                                 <label for="userfile_ft3">Select a single 3D spectral file (.ft3/.ucsf) or raw binary
                                     file: </label>
-                                <input type="file" id="userfile_ft3" accept=".ft3,.ucsf"><br>
+                                <input type="file" id="userfile_ft3" accept=".ft3,.ucsf,.pipe"><br>
                                 <span class="information"> Supported formats: nmrPipe (*.ft?), Sparky (*.ucsf), or raw binary (others).</span><br>
                                 <span class="information"> You can also drag and drop a file or folder here.</span><br>
                             </div>
@@ -245,7 +245,7 @@
                 <div style="margin-top: 10px; border-top: 1px solid #ccc; padding-top: 10px;">
                     <h4>Overlay 2D HSQC (1H and 15N):</h4>
                     <label for="hsqc_overlay_file">Select 2D HSQC spectral file (.ft2, .ucsf): </label>
-                    <input type="file" id="hsqc_overlay_file" accept=".ft2,.ucsf" onchange="load_hsqc_overlay_file()"><br>
+                    <input type="file" id="hsqc_overlay_file" accept=".ft2,.ucsf,.pipe" onchange="load_hsqc_overlay_file()"><br>
                     <button type="button" id="btn_load_hsqc_overlay" onclick="load_hsqc_overlay_file()">Load and Overlay 2D HSQC</button>
                 </div>
             </div>
@@ -272,6 +272,15 @@
                         checked> Positive peaks only</label>
                 <label style="margin-right: 10px; cursor: pointer;"><input type="checkbox" id="check_peak_fit_second_pass">
                     Run second pass (scale3)</label>
+                <label style="margin-left: 10px; font-weight: bold; cursor: pointer;" title="Cutoff spectrum region along HN dimension (e.g. water region) during peak picking & fitting"><input type="checkbox" id="check_hn_cutoff" checked onchange="document.getElementById('input_hn_cutoff_start').disabled = !this.checked; document.getElementById('input_hn_cutoff_end').disabled = !this.checked; document.getElementById('select_hn_cutoff_dim').disabled = !this.checked;"> HN cutoff (ppm): </label>
+                <input type="number" id="input_hn_cutoff_start" value="5.5" step="0.1" style="width: 50px;" title="HN cutoff start ppm (default: 5.5)">
+                <span style="font-weight: bold;"> - </span>
+                <input type="number" id="input_hn_cutoff_end" value="4.5" step="0.1" style="width: 50px;" title="HN cutoff end ppm (default: 4.5)">
+                <select id="select_hn_cutoff_dim" style="margin-right: 10px;" title="Target axis for HN cutoff (automatically set to X, Y, or Z when a 3D spectrum loads; unchecked automatically if no 15N dimension is detected)">
+                    <option value="x" selected>X</option>
+                    <option value="y">Y</option>
+                    <option value="z">Z</option>
+                </select>
                 <button id="button_peak_fit_3d" onclick="run_peak_fit_3d_workflow()">Peak Picking & Fitting</button>
                 <button id="button_download_peaks_list" onclick="download_fitted_peaks_list()" disabled>Download Peaks
                     List</button>
