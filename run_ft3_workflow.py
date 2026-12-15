@@ -14,6 +14,7 @@ Processes pre-processed 3D (.ft3 / .ft3.pipe / 3D .pipe / 3D .ucsf) and
 """
 
 import os
+import re
 import sys
 import time
 import base64
@@ -158,6 +159,36 @@ def get_plot_output_paths(spec_path, kind):
     return {
         "plot_png": str(p.with_name(f"{stem}.png")),
     }
+
+
+def get_3d_positive_only_setting(spec_name):
+    """
+    Determines whether 3D peak picking/fitting should use positive-only mode based on experiment name.
+    Returns (positive_only: bool, reason: str).
+
+    - Positive-only (True): HN(CO)CACB / CBCA(CO)NH, HN(CO)CA, HN(CA)CA / HNCACO, HNCA, HNCO
+    - Keep negative peaks (False): HNCACB / HN(CA)CB, CBCANH
+    - Other 3D spectra default to True (matching index_3d.html).
+    """
+    stem = get_spectrum_stem(spec_name)
+    norm = re.sub(r"[^a-z0-9]+", "", stem.lower())
+
+    # Check CO-relayed CACB experiments first so they don't match shorter substrings
+    for tag in ("hncocacb", "cbcaconh"):
+        if tag in norm:
+            return True, tag
+
+    # Keep negative peaks for HNCACB / CBCANH
+    for tag in ("hncacb", "cbcanh"):
+        if tag in norm:
+            return False, tag
+
+    # Positive-only backbone experiments
+    for tag in ("hncoca", "hncaca", "hncaco", "hnca", "hnco"):
+        if tag in norm:
+            return True, tag
+
+    return True, "default"
 
 
 def inspect_spectrum_file(file_path):
@@ -404,10 +435,15 @@ def process_3d_spectrum(
     hn_cutoff_start=5.5,
     hn_cutoff_end=4.5,
     hn_cutoff_dim="auto",
+    positive_only=None,
 ):
     """Loads a 3D spectrum (.ft3/.ft3.pipe/.pipe/.ucsf) in index_3d.html, picks/fits peaks, saves .txt."""
     spec_start = time.time()
     app_url = f"http://127.0.0.1:{port}/index_3d.html"
+    if positive_only is None:
+        positive_only, pos_reason = get_3d_positive_only_setting(spec_item["name"])
+    else:
+        pos_reason = "override"
     page = context.new_page()
     dialogs = attach_page_listeners(page, "3D")
 
@@ -484,11 +520,16 @@ def process_3d_spectrum(
 
         page.wait_for_timeout(500)
 
-        # Apply HN cutoff settings after load (preserving auto-detected axis/state unless overridden)
-        effective_hn = page.evaluate("""({ cutoffVal, hnEnabled, hnStart, hnEnd, hnDim }) => {
+        # Apply HN cutoff and positive-only settings after load (preserving auto-detected axis/state unless overridden)
+        effective_hn = page.evaluate("""({ cutoffVal, hnEnabled, hnStart, hnEnd, hnDim, positiveOnly }) => {
             if (cutoffVal !== null && cutoffVal !== undefined) {
                 const el = document.getElementById('input_new_peak_cutoff');
                 if (el) el.value = String(cutoffVal);
+            }
+            const posCb = document.getElementById('check_peak_fit_positive_only');
+            if (posCb) {
+                posCb.checked = !!positiveOnly;
+                posCb.dispatchEvent(new Event('change', { bubbles: true }));
             }
             const chk = document.getElementById('check_hn_cutoff');
             const sEl = document.getElementById('input_hn_cutoff_start');
@@ -520,7 +561,8 @@ def process_3d_spectrum(
             }
             return {
                 enabled: isChecked,
-                axis: dEl ? dEl.value : 'x'
+                axis: dEl ? dEl.value : 'x',
+                positiveOnly: posCb ? !!posCb.checked : !!positiveOnly
             };
         }""", {
             "cutoffVal": peak_cutoff,
@@ -528,6 +570,7 @@ def process_3d_spectrum(
             "hnStart": hn_cutoff_start,
             "hnEnd": hn_cutoff_end,
             "hnDim": hn_cutoff_dim,
+            "positiveOnly": positive_only,
         })
 
         cutoff_desc = (
@@ -535,7 +578,8 @@ def process_3d_spectrum(
             if effective_hn and effective_hn.get("enabled")
             else ", HN cutoff: disabled"
         )
-        print(f"[3D] Running peak picking and iterative fitting (cutoff={peak_cutoff}{cutoff_desc})...")
+        pos_desc = f", positive_only={'yes' if effective_hn.get('positiveOnly') else 'no'} ({pos_reason})"
+        print(f"[3D] Running peak picking and iterative fitting (cutoff={peak_cutoff}{cutoff_desc}{pos_desc})...")
         page.evaluate("""() => {
             window.fitted_peaks_text_data = null;
             if (typeof run_peak_fit_3d_workflow === 'function') {
@@ -1003,7 +1047,11 @@ def run_folder_workflow(
     for idx, item in enumerate(spectra_items, 1):
         dims = f"{item['nx']}x{item['ny']}" + (f"x{item['nz']}" if item['kind'] == '3d' else "")
         out_name = os.path.basename(item['output_txt'])
-        print(f"  {idx}. [{item['kind'].upper()}] {item['name']} ({dims}, {item['size_mb']:.2f} MB) -> {out_name}")
+        extra = ""
+        if item["kind"] == "3d":
+            pos_only, pos_reason = get_3d_positive_only_setting(item["name"])
+            extra = f", {'positive-only' if pos_only else 'keep-negative'} [{pos_reason}]"
+        print(f"  {idx}. [{item['kind'].upper()}] {item['name']} ({dims}, {item['size_mb']:.2f} MB{extra}) -> {out_name}")
     print("=" * 78)
 
     if not spectra_items:
