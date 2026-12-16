@@ -2678,8 +2678,14 @@ var mathTool = new ldwmath();
         const dotIdx = rawName.lastIndexOf('.');
         if (dotIdx <= 0) return null;
         const ext = rawName.slice(dotIdx + 1);
-        const rawStem = rawName.slice(0, dotIdx);
-        const normStem = rawStem.replace(/[()]/g, '');
+        let rawStem = rawName.slice(0, dotIdx);
+        // nmrPipe files may carry a double extension, e.g. hnca.ft3.pipe / hsqc.ft2.pipe
+        if (ext === 'pipe') {
+            rawStem = rawStem.replace(/\.(ft2|ft3|ucsf)$/, '');
+        }
+        // Canonicalize experiment-name aliases, e.g. N15HSQC / 15N_HSQC -> hsqc
+        const canonicalizeStem = s => s.replace(/^(?:n15|15n)[-_]?hsqc(?=$|[-_])/, 'hsqc');
+        const normStem = canonicalizeStem(rawStem.replace(/[()]/g, ''));
 
 		const isGroundTruthName = /(?:^|[-_])(ground[-_]?truth|gt|assignments?)(?:[-_]|$)/.test(normStem);
 		if ((ext === 'txt' || ext === 'tsv' || ext === 'csv') &&
@@ -2702,7 +2708,7 @@ var mathTool = new ldwmath();
         if (!slotKey && file.webkitRelativePath) {
             const parts = String(file.webkitRelativePath).toLowerCase().split('/').slice(0, -1);
             for (const seg of parts) {
-                const segNorm = seg.replace(/[()]/g, '');
+                const segNorm = canonicalizeStem(seg.replace(/[()]/g, ''));
                 const m2 = segNorm.match(/^(hncoca|hncaco|hsqc|hnca|hnco)$/);
                 if (m2) {
                     slotKey = m2[1];
@@ -2744,7 +2750,7 @@ var mathTool = new ldwmath();
 		}
 
         if (slotKey === 'hsqc') {
-            if (ext === 'ft2' || ext === 'ucsf' || (ext === 'txt' && !isPeakName)) {
+            if (ext === 'ft2' || ext === 'pipe' || ext === 'ucsf' || (ext === 'txt' && !isPeakName)) {
                 return {
                     slotKey,
                     role: 'spectrum',
@@ -2755,7 +2761,7 @@ var mathTool = new ldwmath();
             return null;
         }
 
-        if (ext === 'ft3' || ext === 'ucsf') {
+        if (ext === 'ft3' || ext === 'pipe' || ext === 'ucsf') {
             return {
                 slotKey,
                 role: 'spectrum3d',
@@ -2863,7 +2869,7 @@ var mathTool = new ldwmath();
         const totalMatched = loadedSpectraLabels.length + loadedPeaksLabels.length + (loadedGtCount > 0 ? 1 : 0);
         const summary = totalMatched > 0
             ? `Loaded ${loadedSpectraLabels.length} spectra, ${loadedPeaksLabels.length} peak list(s)${loadedGtCount > 0 ? `, ground truth (${loadedGtCount} residues)` : ''}.`
-            : 'No matching spectrum or peak files found (expected e.g. hsqc.ft2, hsqc_peaks.txt, hnca.ft3, hnca_peaks.txt).';
+            : 'No matching spectrum or peak files found (expected e.g. hsqc.ft2 or N15HSQC.pipe, hsqc_peaks.txt or N15HSQC.txt, hnca.ft3 or HNCA.pipe, hnca_peaks.txt or HNCA.txt).';
 
         if (statusEl) {
             statusEl.style.color = totalMatched > 0 ? '#0f766e' : '#b45309';

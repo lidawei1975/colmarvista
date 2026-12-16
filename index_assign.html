@@ -388,7 +388,7 @@
                     onclick="document.getElementById('folder_step1').click()"
                     style="border: 2px dashed #60a5fa; border-radius: 8px; background: #eff6ff; padding: 10px 14px; margin-bottom: 12px; cursor: pointer; text-align: center; font-size: 13px; color: #1e3a8a;">
                     <strong>Click here to select a folder</strong> (or drag &amp; drop a folder) to auto-match spectra &amp; peaks
-                    <span style="color: #475569;">(e.g., <code>hsqc.ft2</code>, <code>hsqc_peaks.txt</code>, <code>hnca.ft3</code>, <code>hnca_peaks.txt</code> or <code>hnca.txt</code>, <code>hnca_weak_peaks.txt</code> or <code>hnca_weak.txt</code>, <code>hncoca.ft3</code>, <code>hncoca_peaks.txt</code> or <code>hncoca.txt</code>, <code>hncoca_weak_peaks.txt</code> or <code>hncoca_weak.txt</code>, <code>hnco.ft3</code>, <code>hncaco.ft3</code>)</span>
+                    <span style="color: #475569;">(e.g., <code>hsqc.ft2</code> or <code>N15HSQC.pipe</code>, <code>hsqc_peaks.txt</code> or <code>N15HSQC.txt</code>, <code>HNCA.pipe</code>, <code>hnca.ft3</code>, <code>hnca_peaks.txt</code> or <code>hnca.txt</code>, <code>hnca_weak_peaks.txt</code> or <code>hnca_weak.txt</code>, <code>hncoca.ft3</code>, <code>hncoca_peaks.txt</code> or <code>hncoca.txt</code>, <code>hncoca_weak_peaks.txt</code> or <code>hncoca_weak.txt</code>, <code>hnco.ft3</code>, <code>hncaco.ft3</code>)</span>
                     <div id="step1_folder_status" style="margin-top: 4px; font-size: 12px; font-weight: bold; color: #0f766e;"></div>
                 </div>
                 <div class="slot-grid">
@@ -398,8 +398,8 @@
                             <span class="slot-title">1. 2D <sup>1</sup>H–<sup>15</sup>N HSQC</span>
                             <span class="slot-badge" id="badge_hsqc">Empty</span>
                         </div>
-                        <div class="slot-meta" id="meta_hsqc">Accepts .ft2, .ucsf, or Topspin .txt (drag &amp; drop supported)</div>
-                        <input type="file" id="file_hsqc" accept=".ft2,.ucsf,.txt" style="display: none;">
+                        <div class="slot-meta" id="meta_hsqc">Accepts .ft2, nmrPipe .pipe, .ucsf, or Topspin .txt (drag &amp; drop supported)</div>
+                        <input type="file" id="file_hsqc" accept=".ft2,.pipe,.ucsf,.txt" style="display: none;">
                         <input type="file" id="peak_file_hsqc" accept=".txt,.tab,.list" style="display: none;">
                         <div class="slot-actions">
                             <button type="button" class="btn-primary" id="btn_load_hsqc" onclick="document.getElementById('file_hsqc').click()">Read HSQC</button>
@@ -415,8 +415,8 @@
                             <span class="slot-title">2. 3D HNCA</span>
                             <span class="slot-badge" id="badge_hnca">Empty</span>
                         </div>
-                        <div class="slot-meta" id="meta_hnca">Accepts .ft3, .ucsf, or multiple .ft2 planes</div>
-                        <input type="file" id="file_hnca" accept=".ft3,.ucsf,.ft2" multiple style="display: none;">
+                        <div class="slot-meta" id="meta_hnca">Accepts .ft3, nmrPipe .pipe, .ucsf, or multiple .ft2 planes</div>
+                        <input type="file" id="file_hnca" accept=".ft3,.pipe,.ucsf,.ft2" multiple style="display: none;">
                         <input type="file" id="peak_file_hnca" accept=".txt,.tab,.list" style="display: none;">
                         <input type="file" id="weak_peak_file_hnca" accept=".txt,.tab,.list" style="display: none;">
                         <div class="slot-actions">
@@ -435,8 +435,8 @@
                             <span class="slot-title">3. 3D HN(CO)CA</span>
                             <span class="slot-badge" id="badge_hncoca">Empty</span>
                         </div>
-                        <div class="slot-meta" id="meta_hncoca">Accepts .ft3, .ucsf, or multiple .ft2 planes</div>
-                        <input type="file" id="file_hncoca" accept=".ft3,.ucsf,.ft2" multiple style="display: none;">
+                        <div class="slot-meta" id="meta_hncoca">Accepts .ft3, nmrPipe .pipe, .ucsf, or multiple .ft2 planes</div>
+                        <input type="file" id="file_hncoca" accept=".ft3,.pipe,.ucsf,.ft2" multiple style="display: none;">
                         <input type="file" id="peak_file_hncoca" accept=".txt,.tab,.list" style="display: none;">
 						<input type="file" id="weak_peak_file_hncoca" accept=".txt,.tab,.list" style="display: none;">
                         <div class="slot-actions">
@@ -455,8 +455,8 @@
                             <span class="slot-title">4. 3D HNCO</span>
                             <span class="slot-badge" id="badge_hnco">Empty</span>
                         </div>
-                        <div class="slot-meta" id="meta_hnco">Accepts .ft3, .ucsf, or multiple .ft2 planes</div>
-                        <input type="file" id="file_hnco" accept=".ft3,.ucsf,.ft2" multiple style="display: none;">
+                        <div class="slot-meta" id="meta_hnco">Accepts .ft3, nmrPipe .pipe, .ucsf, or multiple .ft2 planes</div>
+                        <input type="file" id="file_hnco" accept=".ft3,.pipe,.ucsf,.ft2" multiple style="display: none;">
                         <input type="file" id="peak_file_hnco" accept=".txt,.tab,.list" style="display: none;">
                         <div class="slot-actions">
                             <button type="button" class="btn-primary" id="btn_load_hnco" onclick="document.getElementById('file_hnco').click()">Read HNCO</button>
@@ -473,8 +473,8 @@
                             <span class="slot-title">5. 3D HN(CA)CO</span>
                             <span class="slot-badge" id="badge_hncaco">Empty</span>
                         </div>
-                        <div class="slot-meta" id="meta_hncaco">Accepts .ft3, .ucsf, or multiple .ft2 planes</div>
-                        <input type="file" id="file_hncaco" accept=".ft3,.ucsf,.ft2" multiple style="display: none;">
+                        <div class="slot-meta" id="meta_hncaco">Accepts .ft3, nmrPipe .pipe, .ucsf, or multiple .ft2 planes</div>
+                        <input type="file" id="file_hncaco" accept=".ft3,.pipe,.ucsf,.ft2" multiple style="display: none;">
                         <input type="file" id="peak_file_hncaco" accept=".txt,.tab,.list" style="display: none;">
                         <div class="slot-actions">
                             <button type="button" class="btn-primary" id="btn_load_hncaco" onclick="document.getElementById('file_hncaco').click()">Read HNCACO</button>
