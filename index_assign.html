@@ -509,6 +509,18 @@
                         <a id="link_download_ppm" href="#" style="display: none; font-size: 13px; font-weight: bold; margin-left: 6px;">Download</a>
                     </div>
                     <div id="ppm_status" style="font-size: 12px; font-weight: bold; min-height: 16px;"></div>
+                    <div id="ppm_structure_wrap" style="display: none;">
+                        <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 12px; margin-bottom: 4px;">
+                            <button type="button" class="btn-secondary" onclick="reset_pdb_structure_view()">Reset View</button>
+                            <label style="cursor: pointer; font-weight: bold;">
+                                <input type="checkbox" id="check_pdb_sidechains" onchange="render_pdb_structure_style()">
+                                Show side chains
+                            </label>
+                            <span style="color: #475569;">Cartoon colored N&rarr;C terminus (blue&rarr;red). Hover a residue to see its predicted backbone shifts.</span>
+                        </div>
+                        <div id="ppm_structure_viewer"
+                            style="position: relative; width: 100%; height: 420px; border: 1px solid #cbd5e1; border-radius: 6px; background: #fff;"></div>
+                    </div>
                     <details id="ppm_preview" style="display: none; font-size: 12px;">
                         <summary style="cursor: pointer; font-weight: bold;">Show predicted backbone shifts</summary>
                         <div style="max-height: 320px; overflow: auto; margin-top: 6px;">
@@ -796,7 +808,8 @@
     <script type="text/javascript" src="js/wasm_runner.js"></script>
     <script type="text/javascript" src="js/assign_calibration.js"></script>
     <script type="text/javascript" src="js/index_assign.js?v=20261214_1"></script>
-    <script type="text/javascript" src="js/assign_ppm.js?v=20261217_1"></script>
+    <script type="text/javascript" src="js/3dmol-min.js"></script>
+    <script type="text/javascript" src="js/assign_ppm.js?v=20261217_2"></script>
 </body>
 
 </html>

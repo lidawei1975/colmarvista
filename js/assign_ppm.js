@@ -221,6 +221,7 @@
             setPpmBadge('PDB Loaded', 'loaded');
             setPpmStatus('PDB loaded. Click "Run PPM" to predict chemical shifts.');
             logPpm(`[ppm] Loaded PDB ${file.name}: ${info.nAtoms} atoms used` + (cleanup ? ` (${cleanup})` : ''));
+            showPdbStructure(prepared.text);
         } catch (err) {
             setPpmStatus('Failed to read PDB: ' + (err && err.message ? err.message : err), 'error');
             setPpmBadge('Error', 'error');
@@ -346,6 +347,89 @@
         wrap.style.display = 'block';
     }
 
+    // -------------------------------------------------------------------------
+    // 3D structure viewer (3Dmol.js, same library as the SPIN dynamics page)
+    // -------------------------------------------------------------------------
+
+    function showPdbStructure(pdbText) {
+        const wrap = document.getElementById('ppm_structure_wrap');
+        const el = document.getElementById('ppm_structure_viewer');
+        if (!wrap || !el) return;
+        if (typeof global.$3Dmol === 'undefined') {
+            logPpm('[ppm][warning] 3Dmol.js is not loaded; structure view disabled.');
+            return;
+        }
+        wrap.style.display = 'block'; // must be visible before the viewer measures its size
+        try {
+            if (!ppmState.viewer) {
+                ppmState.viewer = global.$3Dmol.createViewer(el, { backgroundColor: 'white' });
+                ppmState.viewer.setHoverDuration(100);
+            }
+            const viewer = ppmState.viewer;
+            viewer.clear();
+            ppmState.hoverLabel = null;
+            viewer.addModel(pdbText, 'pdb');
+            viewer.setHoverable({}, true, onAtomHover, onAtomUnhover);
+            render_pdb_structure_style();
+            viewer.zoomTo();
+            viewer.render();
+        } catch (err) {
+            el.innerHTML = '<div style="padding: 12px; color: #b91c1c; font-size: 13px;">' +
+                'Unable to show the 3D structure: your browser failed to initialize WebGL.</div>';
+            ppmState.viewer = null;
+            logPpm('[ppm][warning] 3D structure view failed: ' + (err && err.message ? err.message : err));
+        }
+    }
+
+    function render_pdb_structure_style() {
+        const viewer = ppmState.viewer;
+        if (!viewer) return;
+        const sideChains = !!(document.getElementById('check_pdb_sidechains') || {}).checked;
+        viewer.setStyle({}, { cartoon: { color: 'spectrum' } });
+        if (sideChains) {
+            viewer.addStyle({ not: { atom: ['N', 'C', 'O'] }, elem: ['C', 'N', 'O', 'S'] },
+                { stick: { radius: 0.15, colorscheme: 'grayCarbon' } });
+        }
+        viewer.render();
+    }
+
+    function reset_pdb_structure_view() {
+        if (!ppmState.viewer) return;
+        ppmState.viewer.zoomTo();
+        ppmState.viewer.render();
+    }
+
+    function onAtomHover(atom, viewer) {
+        if (!atom) return;
+        if (ppmState.hoverLabel) viewer.removeLabel(ppmState.hoverLabel);
+        let text = `${atom.resn} ${atom.resi}`;
+        const pred = getPredictedShifts();
+        const res = pred && pred.byResidue ? pred.byResidue[atom.resi] : null;
+        if (res) {
+            const parts = ['N', 'H', 'CA', 'CB', 'C']
+                .filter(a => res.atoms[a] !== undefined)
+                .map(a => `${a} ${res.atoms[a].toFixed(a === 'H' ? 2 : 1)}`);
+            if (parts.length > 0) text += ' | ' + parts.join('  ');
+        }
+        ppmState.hoverLabel = viewer.addLabel(text, {
+            position: atom,
+            backgroundColor: 'black',
+            backgroundOpacity: 0.75,
+            fontColor: 'white',
+            fontSize: 12,
+            inFront: true
+        });
+        viewer.render();
+    }
+
+    function onAtomUnhover(atom, viewer) {
+        if (ppmState.hoverLabel) {
+            viewer.removeLabel(ppmState.hoverLabel);
+            ppmState.hoverLabel = null;
+            viewer.render();
+        }
+    }
+
     /** Accessor for the assignment step. Returns null if no prediction has been made yet. */
     function getPredictedShifts() {
         return (global.assignState && global.assignState.predictedShifts) || global.ppmPredictedShifts || null;
@@ -386,5 +470,7 @@
     global.run_ppm_prediction = run_ppm_prediction;
     global.parsePpmPrediction = parsePpmPrediction;
     global.preparePdbForPpm = preparePdbForPpm;
+    global.render_pdb_structure_style = render_pdb_structure_style;
+    global.reset_pdb_structure_view = reset_pdb_structure_view;
     global.getPredictedShifts = getPredictedShifts;
 })(window);
