@@ -36,6 +36,7 @@ var mathTool = new ldwmath();
         groundTruthAppliedShift: { H: 0, N: 0, C: 0 },
         groundTruthCalibrationResult: null,
         groundTruthCCalibrationResult: null,
+        predictedShifts: null, // PPM prediction from a PDB (set by assign_ppm.js)
         showGroundTruth: true,
         showPeakSymbols2D: true,
         showPeakSymbols3D: true,

@@ -487,6 +487,37 @@
                 </div>
             </div>
 
+            <!-- Protein Structure: PPM chemical shift prediction from a PDB file -->
+            <div class="assign-card" id="ppm_prediction_card">
+                <h2>Protein Structure (Optional): Predict Chemical Shifts from PDB with PPM</h2>
+                <div class="slot-box" id="slot_ppm" style="max-width: 820px;">
+                    <div class="slot-header">
+                        <span class="slot-title">PDB Structure</span>
+                        <span class="slot-badge" id="badge_ppm">Empty</span>
+                    </div>
+                    <div class="slot-meta" id="meta_ppm">Accepts .pdb (drag &amp; drop supported). Only the 1st model and 1st chain are used; HETATM and ANISOU lines are removed. Missing hydrogens are added automatically.</div>
+                    <input type="file" id="file_pdb" accept=".pdb,.ent" style="display: none;">
+                    <div class="slot-actions" style="align-items: center;">
+                        <button type="button" class="btn-primary" id="btn_load_pdb" onclick="document.getElementById('file_pdb').click()">Read PDB</button>
+                        <label for="select_ppm_model" style="font-size: 13px; font-weight: bold;">Model:</label>
+                        <select id="select_ppm_model" style="padding: 4px 6px; font-size: 13px;">
+                            <option value="ann" selected>ANN (static structure, recommended)</option>
+                            <option value="linear">Linear (static structure)</option>
+                            <option value="ppm">PPM (earlier parameters)</option>
+                        </select>
+                        <button type="button" class="btn-accent" id="btn_run_ppm" onclick="run_ppm_prediction()" disabled>Run PPM</button>
+                        <a id="link_download_ppm" href="#" style="display: none; font-size: 13px; font-weight: bold; margin-left: 6px;">Download</a>
+                    </div>
+                    <div id="ppm_status" style="font-size: 12px; font-weight: bold; min-height: 16px;"></div>
+                    <details id="ppm_preview" style="display: none; font-size: 12px;">
+                        <summary style="cursor: pointer; font-weight: bold;">Show predicted backbone shifts</summary>
+                        <div style="max-height: 320px; overflow: auto; margin-top: 6px;">
+                            <table id="table_ppm_preview" class="assign-table" style="font-size: 12px;"></table>
+                        </div>
+                    </details>
+                </div>
+            </div>
+
             <!-- Step 2: Deconvolution & Automatic Calibration Controls -->
             <div class="assign-card" id="step2_deconv_card">
                 <h2>Step 2: Spectra Deconvolution &amp; Automatic <sup>1</sup>H / <sup>15</sup>N Calibration</h2>
@@ -765,6 +796,7 @@
     <script type="text/javascript" src="js/wasm_runner.js"></script>
     <script type="text/javascript" src="js/assign_calibration.js"></script>
     <script type="text/javascript" src="js/index_assign.js?v=20261214_1"></script>
+    <script type="text/javascript" src="js/assign_ppm.js?v=20261217_1"></script>
 </body>
 
 </html>
