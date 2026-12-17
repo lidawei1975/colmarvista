@@ -487,47 +487,81 @@
                 </div>
             </div>
 
-            <!-- Protein Structure: PPM chemical shift prediction from a PDB file -->
+            <!-- Protein Structure & Sequence: PDB (required, PPM chemical shift prediction) + optional sequence -->
             <div class="assign-card" id="ppm_prediction_card">
-                <h2>Protein Structure (Optional): Predict Chemical Shifts from PDB with PPM</h2>
-                <div class="slot-box" id="slot_ppm" style="max-width: 820px;">
-                    <div class="slot-header">
-                        <span class="slot-title">PDB Structure</span>
-                        <span class="slot-badge" id="badge_ppm">Empty</span>
-                    </div>
-                    <div class="slot-meta" id="meta_ppm">Accepts .pdb (drag &amp; drop supported). Only the 1st model and 1st chain are used; HETATM and ANISOU lines are removed. Missing hydrogens are added automatically.</div>
-                    <input type="file" id="file_pdb" accept=".pdb,.ent" style="display: none;">
-                    <div class="slot-actions" style="align-items: center;">
-                        <button type="button" class="btn-primary" id="btn_load_pdb" onclick="document.getElementById('file_pdb').click()">Read PDB</button>
-                        <label for="select_ppm_model" style="font-size: 13px; font-weight: bold;">Model:</label>
-                        <select id="select_ppm_model" style="padding: 4px 6px; font-size: 13px;">
-                            <option value="ann" selected>ANN (static structure, recommended)</option>
-                            <option value="linear">Linear (static structure)</option>
-                            <option value="ppm">PPM (earlier parameters)</option>
-                        </select>
-                        <button type="button" class="btn-accent" id="btn_run_ppm" onclick="run_ppm_prediction()" disabled>Run PPM</button>
-                        <a id="link_download_ppm" href="#" style="display: none; font-size: 13px; font-weight: bold; margin-left: 6px;">Download</a>
-                    </div>
-                    <div id="ppm_status" style="font-size: 12px; font-weight: bold; min-height: 16px;"></div>
-                    <div id="ppm_structure_wrap" style="display: none;">
-                        <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 12px; margin-bottom: 4px;">
-                            <button type="button" class="btn-secondary" onclick="reset_pdb_structure_view()">Reset View</button>
-                            <label style="cursor: pointer; font-weight: bold;">
-                                <input type="checkbox" id="check_pdb_sidechains" onchange="render_pdb_structure_style()">
-                                Show side chains
-                            </label>
-                            <span style="color: #475569;">Cartoon colored N&rarr;C terminus (blue&rarr;red). Hover a residue to see its predicted backbone shifts.</span>
+                <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; border-bottom: 1px solid #e2e8f0; padding-bottom: 8px; margin-bottom: 12px;">
+                    <h2 style="margin: 0; border-bottom: none; padding-bottom: 0;">Protein Structure &amp; Sequence (Required for Automatic Assignment)</h2>
+                    <span id="structure_requirement_status" class="slot-badge error">Required: load a PDB file</span>
+                </div>
+                <div class="slot-grid" style="grid-template-columns: repeat(auto-fit, minmax(380px, 1fr));">
+                    <!-- PDB (required) -->
+                    <div class="slot-box" id="slot_ppm">
+                        <div class="slot-header">
+                            <span class="slot-title">PDB Structure (required) &rarr; PPM Chemical Shift Prediction</span>
+                            <span class="slot-badge" id="badge_ppm">Empty</span>
                         </div>
-                        <div id="ppm_structure_viewer"
-                            style="position: relative; width: 100%; height: 420px; border: 1px solid #cbd5e1; border-radius: 6px; background: #fff;"></div>
-                    </div>
-                    <details id="ppm_preview" style="display: none; font-size: 12px;">
-                        <summary style="cursor: pointer; font-weight: bold;">Show predicted backbone shifts</summary>
-                        <div style="max-height: 320px; overflow: auto; margin-top: 6px;">
-                            <table id="table_ppm_preview" class="assign-table" style="font-size: 12px;"></table>
+                        <div class="slot-meta" id="meta_ppm">Accepts .pdb (drag &amp; drop supported). Only the 1st model and 1st chain are used; HETATM and ANISOU lines are removed. Missing hydrogens are added automatically.</div>
+                        <input type="file" id="file_pdb" accept=".pdb,.ent" style="display: none;">
+                        <div class="slot-actions" style="align-items: center;">
+                            <button type="button" class="btn-primary" id="btn_load_pdb" onclick="document.getElementById('file_pdb').click()">Read PDB</button>
+                            <label for="select_ppm_model" style="font-size: 13px; font-weight: bold;">Model:</label>
+                            <select id="select_ppm_model" style="padding: 4px 6px; font-size: 13px;">
+                                <option value="ann" selected>ANN (static structure, recommended)</option>
+                                <option value="linear">Linear (static structure)</option>
+                                <option value="ppm">PPM (earlier parameters)</option>
+                            </select>
+                            <button type="button" class="btn-accent" id="btn_run_ppm" onclick="run_ppm_prediction()" disabled>Run PPM</button>
+                            <a id="link_download_ppm" href="#" style="display: none; font-size: 13px; font-weight: bold; margin-left: 6px;">Download</a>
                         </div>
+                        <div id="ppm_status" style="font-size: 12px; font-weight: bold; min-height: 16px;"></div>
+                    </div>
+
+                    <!-- Sequence (optional) -->
+                    <div class="slot-box" id="slot_sequence">
+                        <div class="slot-header">
+                            <span class="slot-title">Protein Sequence (optional)</span>
+                            <span class="slot-badge" id="badge_sequence">From PDB</span>
+                        </div>
+                        <div class="slot-meta" id="meta_sequence">Paste or load the full sequence if the PDB has missing residues or truncated termini. One-letter, FASTA, or three-letter codes. Leave empty to use the sequence from the PDB.</div>
+                        <input type="file" id="file_sequence" accept=".fasta,.fa,.faa,.seq,.txt" style="display: none;">
+                        <textarea id="input_sequence" rows="4" spellcheck="false"
+                            placeholder="e.g. MQIFVKTLTGKTITLEVEPSDTIENVKAKIQDKEGIPPDQQRLIFAGKQLEDGRTLSDYNIQKESTLHLVLRLRGG"
+                            style="width: 100%; box-sizing: border-box; font-family: Consolas, 'Courier New', monospace; font-size: 12px; padding: 6px; border: 1px solid #cbd5e1; border-radius: 4px; resize: vertical;"></textarea>
+                        <div class="slot-actions">
+                            <button type="button" class="btn-primary" id="btn_load_sequence" onclick="document.getElementById('file_sequence').click()">Load Sequence File</button>
+                            <button type="button" class="btn-secondary" id="btn_clear_sequence" onclick="clear_input_sequence()">Clear</button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Sequence consistency analysis (input sequence vs. PDB ATOM records) -->
+                <div id="sequence_consistency_panel" style="display: none; margin-top: 12px; border: 1px solid #cbd5e1; border-radius: 8px; padding: 10px 12px; background: #f8fafc;">
+                    <div style="font-weight: bold; font-size: 14px; color: #1e293b; margin-bottom: 6px;">Sequence Consistency (Input Sequence vs. PDB)</div>
+                    <div id="sequence_consistency_summary" style="font-size: 13px; line-height: 1.5;"></div>
+                    <details id="sequence_alignment_details" style="margin-top: 6px; font-size: 12px;">
+                        <summary style="cursor: pointer; font-weight: bold;">Show alignment</summary>
+                        <pre id="sequence_alignment_view" style="margin: 6px 0 0 0; padding: 8px; background: #fff; border: 1px solid #e2e8f0; border-radius: 4px; overflow-x: auto; font-size: 12px; line-height: 1.35;"></pre>
                     </details>
                 </div>
+
+                <div id="ppm_structure_wrap" style="display: none; margin-top: 12px;">
+                    <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 12px; margin-bottom: 4px;">
+                        <button type="button" class="btn-secondary" onclick="reset_pdb_structure_view()">Reset View</button>
+                        <label style="cursor: pointer; font-weight: bold;">
+                            <input type="checkbox" id="check_pdb_sidechains" onchange="render_pdb_structure_style()">
+                            Show side chains
+                        </label>
+                        <span style="color: #475569;">Cartoon colored N&rarr;C terminus (blue&rarr;red). Hover a residue to see its predicted backbone shifts.</span>
+                    </div>
+                    <div id="ppm_structure_viewer"
+                        style="position: relative; width: 100%; height: 420px; border: 1px solid #cbd5e1; border-radius: 6px; background: #fff;"></div>
+                </div>
+                <details id="ppm_preview" style="display: none; font-size: 12px; margin-top: 8px;">
+                    <summary style="cursor: pointer; font-weight: bold;">Show predicted backbone shifts</summary>
+                    <div style="max-height: 320px; overflow: auto; margin-top: 6px;">
+                        <table id="table_ppm_preview" class="assign-table" style="font-size: 12px;"></table>
+                    </div>
+                </details>
             </div>
 
             <!-- Step 2: Deconvolution & Automatic Calibration Controls -->
@@ -809,7 +843,8 @@
     <script type="text/javascript" src="js/assign_calibration.js"></script>
     <script type="text/javascript" src="js/index_assign.js?v=20261214_1"></script>
     <script type="text/javascript" src="js/3dmol-min.js"></script>
-    <script type="text/javascript" src="js/assign_ppm.js?v=20261217_2"></script>
+    <script type="text/javascript" src="js/assign_ppm.js?v=20261217_3"></script>
+    <script type="text/javascript" src="js/assign_sequence.js?v=20261217_1"></script>
 </body>
 
 </html>

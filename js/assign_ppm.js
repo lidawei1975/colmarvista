@@ -212,6 +212,7 @@
             ppmState.pdbFile = file;
             ppmState.pdbText = prepared.text;
             ppmState.pdbInfo = info;
+            clearPrediction(); // a prediction from a previous PDB no longer applies
             const cleanup = describePdbCleanup(info);
             const meta = document.getElementById('meta_ppm');
             if (meta) {
@@ -222,6 +223,9 @@
             setPpmStatus('PDB loaded. Click "Run PPM" to predict chemical shifts.');
             logPpm(`[ppm] Loaded PDB ${file.name}: ${info.nAtoms} atoms used` + (cleanup ? ` (${cleanup})` : ''));
             showPdbStructure(prepared.text);
+            document.dispatchEvent(new CustomEvent('ppm-pdb-loaded', {
+                detail: { fileName: file.name, pdbText: prepared.text }
+            }));
         } catch (err) {
             setPpmStatus('Failed to read PDB: ' + (err && err.message ? err.message : err), 'error');
             setPpmBadge('Error', 'error');
@@ -310,6 +314,19 @@
     // -------------------------------------------------------------------------
     // Output: download link & backbone preview table
     // -------------------------------------------------------------------------
+
+    function clearPrediction() {
+        if (global.assignState) global.assignState.predictedShifts = null;
+        global.ppmPredictedShifts = null;
+        const link = document.getElementById('link_download_ppm');
+        if (link) link.style.display = 'none';
+        if (ppmState.downloadUrl) {
+            URL.revokeObjectURL(ppmState.downloadUrl);
+            ppmState.downloadUrl = null;
+        }
+        const preview = document.getElementById('ppm_preview');
+        if (preview) preview.style.display = 'none';
+    }
 
     function updateDownloadLink(result) {
         const link = document.getElementById('link_download_ppm');
